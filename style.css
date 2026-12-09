@@ -15,6 +15,10 @@
   background: var(--soft);
   font-synthesis: weight;
 }
+.manager-entry { display:flex; justify-content:space-between; align-items:center; gap:12px; text-decoration:none; margin:0 0 18px; padding:14px 18px; background:white; border:1px solid var(--line); border-radius:14px; }
+.manager-entry strong,.manager-entry small { display:block; }
+.manager-entry small { color:var(--muted); margin-top:3px; }
+.manager-entry > span:last-child { font-size:24px; color:var(--deep); }
 * {
   box-sizing: border-box;
 }

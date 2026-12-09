@@ -60,6 +60,55 @@
     author: "",
     email: "",
   };
+  const incomingUrl = new URL(location.href);
+  const incomingFragment = new URLSearchParams(incomingUrl.hash.slice(1));
+  const projectMode = incomingUrl.searchParams.has("project") || incomingFragment.has("invite");
+  const projectId = incomingUrl.searchParams.get("project") || "";
+  let project, inviteToken = "", temporarySubmissions = [];
+  function projectMeta() {
+    if (!project) return {};
+    return {
+      activityName: project.activityName, country: project.country ?? "",
+      supportAmount: project.supportAmount ?? "", email: project.email ?? "",
+    };
+  }
+  async function projectApi(suffix = "", body) {
+    const headers = {Authorization: "Bearer " + inviteToken};
+    if (body) headers["Content-Type"] = "application/json";
+    let response;
+    try {
+      response = await fetch("/api/projects/" + encodeURIComponent(projectId) + suffix, {
+        method: body ? "POST" : "GET", headers, body, cache: "no-store",
+        redirect: "error", referrerPolicy: "no-referrer", credentials: "omit",
+      });
+    } catch {
+      throw new Error(body ? "접수 결과를 확인할 수 없어요. 같은 정산서에서 다시 제출하면 중복 접수를 방지합니다." : "사업 정보를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 열어 주세요.");
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.error)
+      throw new Error(data?.error || (response.status === 413 ? "영수증 사진의 전체 용량이 커서 제출할 수 없어요." : "참여 링크와 접속 상태를 확인해 주세요."));
+    return data;
+  }
+  async function connectProject() {
+    const hasInvite = incomingFragment.has("invite");
+    const provided = incomingFragment.get("invite");
+    history.replaceState(null, "", incomingUrl.pathname + incomingUrl.search);
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(projectId))
+      throw new Error("참여 링크에서 사업을 확인할 수 없어요. 담당자가 공유한 링크를 다시 열어 주세요.");
+    const storageKey = "moaProjectInvite:" + projectId;
+    try {
+      if (hasInvite) sessionStorage.removeItem(storageKey);
+      else inviteToken = sessionStorage.getItem(storageKey) || "";
+    } catch {}
+    if (hasInvite) inviteToken = provided || "";
+    if (!/^[!-~]{16,2048}$/.test(inviteToken))
+      throw new Error("참여 권한을 확인할 수 없어요. 담당자가 공유한 원래 링크를 다시 열어 주세요.");
+    const result = await projectApi();
+    if (result.project?.id !== projectId || !result.project.activityName)
+      throw new Error("참여 링크의 사업 정보를 확인할 수 없어요.");
+    project = result.project;
+    try { sessionStorage.setItem(storageKey, inviteToken); } catch {}
+  }
   let meta = { ...defaults },
     entries = [],
     database,
@@ -120,12 +169,12 @@
     entries = rows.sort(
       (a, b) => a.created - b.created || a.id.localeCompare(b.id),
     );
-    meta = { ...defaults, ...saved };
+    meta = { ...defaults, ...saved, ...projectMeta() };
     render();
   }
   async function init() {
     try {
-      const request = indexedDB.open("moaSettlement", 1);
+      const request = indexedDB.open(projectMode ? "moaSettlement:project:" + projectId : "moaSettlement", 1);
       request.onupgradeneeded = () => {
         const db = request.result;
         db.createObjectStore("receipts", { keyPath: "id" });
@@ -143,6 +192,7 @@
       );
       $("saveLabel").textContent = "현재 탭에 임시 보관";
     } finally {
+      if (projectMode) Object.assign(meta, projectMeta());
       if (sharedRecipient) {
         meta = { ...meta, email: sharedRecipient };
         try {
@@ -341,7 +391,7 @@
     input.onchange = async () => {
       const file = input.files[0];
       input.value = "";
-      if (!file) return;
+      if (!file || !ready || busy) return;
       if (file.size > 48 * 1024 * 1024) {
         showToast("48MB 이하의 영수증 사진을 선택해 주세요.");
         return;
@@ -542,27 +592,30 @@
   }
   function openSettings(report = false, draft = meta) {
     const r = report ? " required" : "";
+    const locked = project ? " readonly" : "";
+    draft = {...draft, ...projectMeta()};
     openSheet(
       report ? "정산 정보 입력" : "정산 정보 설정",
       '<form id="metaForm"><div class="fields">' +
+        (project ? '<p class="hint">사업 정보와 담당자 이메일은 담당자가 설정했습니다.</p>' : "") +
         field(
           "사업명",
           "activityName",
           draft.activityName,
-          'maxlength="100" placeholder="사업명을 입력하세요"' + r,
+          'maxlength="100" placeholder="사업명을 입력하세요"' + r + locked,
         ) +
         '<div class="field-grid">' +
         field(
           "파견국가",
           "country",
           draft.country,
-          'maxlength="50" placeholder="예: 일본"',
+          'maxlength="50" placeholder="예: 일본"' + locked,
         ) +
         field(
           "지원금액 (원)",
           "supportAmount",
           draft.supportAmount,
-          'inputmode="numeric" pattern="[0-9,]*" maxlength="14" placeholder="선택 입력"',
+          'inputmode="numeric" pattern="[0-9,]*" maxlength="14" placeholder="선택 입력"' + locked,
         ) +
         "</div>" +
         '<h3 class="field-title form-section">지급 계좌</h3><div class="field-grid">' +
@@ -596,13 +649,13 @@
           "담당자 이메일 (선택)",
           "email",
           grantRecipient || draft.email,
-          'maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="name@example.com"' + (grantRecipient ? " readonly" : ""),
+          'maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="name@example.com"' + (grantRecipient || project ? " readonly" : ""),
           "email",
         ) +
-        '<p class="hint">'+ (grantRecipient ? "이 링크로 발송할 담당자 주소예요." : "입력한 주소를 공유 링크에 함께 담을 수 있어요.") + '</p></div><div class="actions"><button class="primary" type="submit">' +
+        '<p class="hint">'+ (project ? "서명 후 담당자의 사업 제출함으로 제출할 수 있어요." : grantRecipient ? "이 링크로 발송할 담당자 주소예요." : "입력한 주소를 공유 링크에 함께 담을 수 있어요.") + '</p></div><div class="actions"><button class="primary" type="submit">' +
         (report ? '서명 단계로<i data-icon="chevron"></i>' : "설정 저장") +
         "</button></div></form>" +
-        (!report
+        (!report && !project
           ? '<div class="action-pair"><button type="button" class="setup-link" id="mailConfig">발송 계정 설정</button><button type="button" class="setup-link" id="openShare">웹 링크 공유</button></div>'
           : ""),
       report ? "정산서 작성 · 1 / 2" : "",
@@ -619,8 +672,8 @@
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (busy) return;
-      const data = values();
-      const support = data.supportAmount.replaceAll(",", "");
+      const data = {...values(), ...projectMeta()};
+      const support = String(data.supportAmount).replaceAll(",", "");
       if (
         data.supportAmount &&
         (!/^\d+$/.test(support) ||
@@ -658,7 +711,9 @@
             showToast("영수증을 먼저 등록해 주세요.");
             return;
           }
-          openSigning({ ...meta, receipts: entries.map((r) => ({ ...r })) });
+          const snapshot = { ...meta, receipts: entries.map((r) => ({ ...r })) };
+          const submission = project ? await submissionFor(snapshot) : null;
+          openSigning(snapshot, submission);
         } else {
           closeSheet();
           showToast("정산 정보를 저장했어요.");
@@ -671,7 +726,7 @@
         busy = false;
       }
     };
-    if (!report) {
+    if (!report && !project) {
       $("mailConfig").onclick = () => openMailConfig(values());
       $("openShare").onclick = () => {
         if (form.elements.email.reportValidity()) openShare(values());
@@ -722,7 +777,7 @@
     $("shareMailSetup").onclick = () => openMailConfig({...draft, email: email.value.trim()});
     addBack(() => openSettings(false, {...draft, email: email.value.trim()}));
   }
-  $("shareBtn").onclick = () => { if (ready) openShare(meta); };
+  $("shareBtn").onclick = () => { if (ready && !projectMode) openShare(meta); };
   function addBack(fn, label = "정산 정보로 돌아가기") {
     const back = document.createElement("button");
     back.type = "button";
@@ -893,7 +948,63 @@
     chunks.push("--" + boundary + "--\r\n");
     return new Blob(chunks, {type:"message/rfc822"});
   }
-  function openSigning(snapshot) {
+  // A single IndexedDB transaction lets two tabs reserve the same signed draft safely.
+  function submissionRecords(update) {
+    if (!database) return Promise.resolve(update(temporarySubmissions));
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction("settings", "readwrite");
+      const store = tx.objectStore("settings");
+      const request = store.get("submissions");
+      let result, error;
+      request.onsuccess = () => {
+        try {
+          const records = request.result || [];
+          result = update(records);
+          store.put(records, "submissions");
+        } catch (e) { error = e; tx.abort(); }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = tx.onerror = () => reject(error || tx.error || new Error("제출 상태를 저장하지 못했어요."));
+    });
+  }
+  async function submissionFor(snapshot) {
+    const {receipts, ...metadata} = snapshot;
+    const payload = {meta: metadata, entries: receipts};
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    const seen = await submissionRecords(records => ({
+      existing: records.find(r => r.hash === hash), previous: records.at(-1)?.requestId,
+    }));
+    return {payload, hash, ...seen};
+  }
+  async function submitToProject(draft, signature) {
+    const reserved = await submissionRecords(records => {
+      const existing = records.find(r => r.hash === draft.hash);
+      if (existing) return existing;
+      if (records.at(-1)?.requestId !== draft.previous)
+        throw new Error("다른 탭에서 제출 정보가 변경됐어요. 정산 정보를 다시 열어 접수 상태를 확인해 주세요.");
+      const ticket = {hash: draft.hash, requestId: crypto.randomUUID(), signature};
+      records.push(ticket);
+      return ticket;
+    });
+    draft.existing = reserved;
+    if (reserved.id) return reserved;
+    const body = JSON.stringify({requestId:reserved.requestId, ...draft.payload, signature:reserved.signature});
+    if (new Blob([body]).size > 16 * 1024 * 1024)
+      throw new Error("정산서와 영수증의 합이 제출 한도(16MB)를 넘었어요. 큰 사진을 줄여 다시 등록해 주세요.");
+    const result = await projectApi("/submissions", body);
+    if (!result.id || !result.submittedAt)
+      throw new Error("접수 확인을 받지 못했어요. 같은 정산서에서 다시 제출해 주세요.");
+    reserved.id = result.id;
+    reserved.submittedAt = result.submittedAt;
+    await submissionRecords(records => {
+      const record = records.find(r => r.requestId === reserved.requestId);
+      if (record) Object.assign(record, {id:result.id, submittedAt:result.submittedAt});
+    });
+    return reserved;
+  }
+  function openSigning(snapshot, submission = null) {
     const total = snapshot.receipts.reduce((n, r) => n + r.amount, 0);
     openSheet(
       "서명 및 정산서 받기",
@@ -937,6 +1048,37 @@
         content.querySelector(".error").hidden = true;
     });
     $("clearSign").onclick = pad.clear;
+    const submitButton = submission ? document.createElement("button") : null;
+    const signedImage = () => submission?.existing?.signature || (pad.has() ? pad.image() : "");
+    if (submitButton) {
+      submitButton.type = "button";
+      submitButton.id = "submitProject";
+      submitButton.className = "primary";
+      $("downloadPdf").className = "quiet";
+      $("downloadPdf").before(submitButton);
+    }
+    function syncSubmission() {
+      if (!submission) return;
+      const record = submission.existing;
+      submitButton.disabled = Boolean(record?.id);
+      submitButton.textContent = record?.id ? "담당자 제출 완료" : record ? "담당자에게 다시 제출" : submission.previous ? "수정본 별도 제출" : "담당자에게 제출";
+      if (!record) return;
+      $("clearSign").hidden = true;
+      $("signHint").hidden = true;
+      const canvas = $("signature");
+      if (!canvas.hidden) {
+        const img = document.createElement("img");
+        img.alt = "제출한 정산자 서명"; img.src = record.signature;
+        img.style.cssText = "display:block;max-width:100%;max-height:9rem;margin:1rem auto;object-fit:contain";
+        canvas.before(img); canvas.hidden = true;
+      }
+      if (record.id) {
+        $("exportStatus").textContent = "담당자의 사업 제출함에 접수됐어요. 접수번호 " + record.id;
+      } else {
+        $("exportStatus").textContent = "앞서 서명한 같은 내용으로 접수 상태를 확인할 수 있어요.";
+      }
+    }
+    syncSubmission();
     const suffix = snapshot.activityName
       .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
       .slice(0, 60);
@@ -1027,11 +1169,13 @@
       finally { busy = false; }
     };
     async function act(kind) {
-      if (busy || (kind === "mail" && sent)) return;
-      if (!pad.has()) {
+      if (busy || (kind === "mail" && sent) || (kind === "submit" && submission?.existing?.id)) return;
+      if (!signedImage()) {
         fail("정산자 서명란에 먼저 서명해 주세요.");
         return;
       }
+      if (kind === "submit" && submission.previous && !submission.existing &&
+        !window.confirm("이 사업에 앞서 제출을 시도한 정산서가 있어요. 수정한 내용을 관리자 목록에 별도 정산서로 제출할까요?")) return;
       const buttons = [...content.querySelectorAll("button")];
       buttons.forEach((b) => (b.disabled = true));
       busy = true;
@@ -1041,11 +1185,17 @@
       if (content.querySelector(".error"))
         content.querySelector(".error").hidden = true;
       try {
+        if (kind === "submit") {
+          status.textContent = "서명과 영수증을 담당자의 사업 제출함으로 보내고 있어요…";
+          await submitToProject(submission, signedImage());
+          dirty = false;
+          return;
+        }
         await new Promise((resolve) => setTimeout(resolve, 20));
         if (!cachedHwpx)
           cachedHwpx = await SettlementExport.buildHwpx({
             ...snapshot,
-            signatureDataUrl: pad.image(),
+            signatureDataUrl: signedImage(),
           });
         if (kind !== "hwpx" && !cachedPdf)
           cachedPdf = await SettlementPDF.buildPdf(cachedHwpx);
@@ -1093,11 +1243,14 @@
         busy = false;
         buttons.forEach((b) => (b.disabled = false));
         $("sendPdf").disabled = sent;
+        if (kind === "submit") syncSubmission();
+        else if (submitButton) submitButton.disabled = Boolean(submission.existing?.id);
       }
     }
     $("downloadPdf").onclick = () => act("pdf");
     $("downloadHwpx").onclick = () => act("hwpx");
     $("sendPdf").onclick = () => act("mail");
+    if (submitButton) submitButton.onclick = () => act("submit");
     addBack(() => openSettings(true, snapshot));
   }
   $("settingsBtn").onclick = () => {
@@ -1122,16 +1275,60 @@
       $("albumFile").click();
     };
   };
-  $("guideBtn").onclick = () =>
+  $("guideBtn").onclick = () => {
+    if (projectMode && !ready) return;
+    if (project) {
+      openSheet("참여자 이용 안내", '<ol class="guide-list"><li><b>영수증 등록</b><span>영수증을 촬영하거나 앨범에서 고르고 자동 입력된 날짜·금액·내역을 확인하세요.</span></li><li><b>계좌 입력과 서명</b><span>정산서 작성에서 본인의 지급 계좌와 이름을 입력한 뒤 서명하세요.</span></li><li><b>담당자에게 제출</b><span>제출 버튼을 누르면 사업 담당자가 영수증과 서명을 확인할 수 있어요. PDF와 한글 파일도 내려받을 수 있어요.</span></li></ol>');
+      return;
+    }
     openSheet(
       "이용 안내",
       '<ol class="guide-list"><li><b>영수증 등록</b><span>영수증 네 모서리가 보이도록 촬영하세요. 앱이 영수증을 잘라 날짜·금액·지출내역을 읽습니다. 사전·사후를 고르고 인식한 내용을 확인하세요. 잘린 부분이 있으면 영역 조정에서 네 모서리를 옮길 수 있어요.</span></li><li><b>정산서 작성</b><span>지출 내역을 확인한 뒤 사업 정보와 지급 계좌를 입력하세요. 담당자 이메일도 미리 저장할 수 있어요.</span></li><li><b>서명과 다운로드</b><span>화면에 서명하면 양식 11의 지출 표, 지급 계좌, 서명과 번호별 영수증이 포함된 PDF와 한글 원본을 받을 수 있어요.</span></li><li><b>메일 발송</b><span>일반 링크에서는 PDF를 메일 앱에 공유하거나 첨부된 메일 초안을 열어 보내세요. 발송 계정을 연결해 만든 링크에서는 서명 후 지정된 담당자에게 바로 보낼 수 있어요.</span></li></ol><p class="fineprint">영수증과 지급 정보는 입력한 브라우저에 저장됩니다. 브라우저 데이터를 지우기 전에 필요한 정산서를 내려받으세요.</p>',
     );
+  };
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && !sheet.open && ready) loadSaved().catch(() => {});
   });
-  loadShareLink();
   async function start() {
+    if (projectMode) {
+      const main = $("home"), top = document.querySelector(".topbar");
+      main.hidden = true;
+      top.inert = true;
+      const state = document.createElement("main");
+      state.setAttribute("role", "status");
+      state.className = "notice";
+      state.textContent = "참여할 사업을 확인하고 있어요…";
+      main.before(state);
+      try {
+        await connectProject();
+        await init();
+      } catch (error) {
+        inviteToken = "";
+        state.setAttribute("role", "alert");
+        state.textContent = error.message || "참여 링크를 확인할 수 없어요. 담당자가 공유한 원래 링크를 다시 열어 주세요.";
+        return;
+      }
+      const info = document.createElement("div");
+      info.id = "participantProject";
+      info.className = "info-box";
+      const title = document.createElement("strong");
+      title.textContent = project.activityName;
+      const detail = document.createElement("p");
+      detail.textContent = [project.country,
+        project.supportAmount != null && project.supportAmount !== "" ? "지원금액 " + money(project.supportAmount) + "원" : "",
+        project.email ? "담당자 " + project.email : "",
+      ].filter(Boolean).join(" · ");
+      info.append(title);
+      if (detail.textContent) info.append(detail);
+      main.querySelector(".page-title").after(info);
+      $("shareBtn").hidden = true;
+      if ($("managerEntry")) $("managerEntry").hidden = true;
+      state.remove();
+      top.inert = false;
+      main.hidden = false;
+      return;
+    }
+    loadShareLink();
     if (mailGrant) {
       try {
         await readGrant();
