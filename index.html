@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f6f7fb" />
+    <title>모아정산 · 활동지원비 정산</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%234356df'/%3E%3Cpath d='M11 8l3 2 3-2 3 2 3-2 3 2 3-2v24l-3-2-3 2-3-2-3 2-3-2-3 2z' fill='white'/%3E%3Cpath d='M15 15h10m-10 5h10m-10 5h6' stroke='%234356df' stroke-width='2'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="ocr.js"></script>
+    <script defer src="export.js"></script>
+    <script defer src="pdf.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="top-inner">
+        <a class="brand" href="#home" aria-label="모아정산 홈"
+          ><span class="brand-icon" data-icon="brand"></span>모아정산</a
+        >
+        <div class="top-actions">
+          <button
+            type="button"
+            id="shareBtn"
+            class="top-help"
+            aria-label="웹 링크 공유"
+          >
+            <i data-icon="share"></i><span>웹 링크 공유</span></button
+          ><button
+            type="button"
+            id="guideBtn"
+            class="top-help"
+            aria-label="이용 안내"
+          >
+            <i data-icon="help"></i><span>이용 안내</span>
+          </button>
+          <span class="top-divider"></span
+          ><button
+            type="button"
+            id="settingsBtn"
+            class="settings"
+            aria-label="정산 정보 설정"
+          >
+            <i data-icon="settings"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="home">
+      <div class="page-title">
+        <div class="title-line">
+          <span class="title-accent"></span>
+          <h1>활동지원비 정산</h1>
+        </div>
+        <span class="today"
+          ><i data-icon="calendar"></i><span id="today"></span
+        ></span>
+      </div>
+      <div id="storageNotice" class="notice" role="status" hidden></div>
+      <div class="overview">
+        <section class="balance" aria-labelledby="balanceLabel">
+          <div class="hero-orbit" aria-hidden="true"></div>
+          <div class="balance-main">
+            <div id="balanceLabel" class="balance-label">
+              <i data-icon="wallet"></i>총 지출금액
+            </div>
+            <div class="total">
+              <strong id="totalAmount">0</strong><span>원</span>
+            </div>
+            <div class="receipt-count">
+              <i data-icon="receipt"></i
+              ><span>영수증 <b id="receiptCount">0</b>건</span>
+            </div>
+          </div>
+          <img
+            class="hero-art"
+            src="hero.webp"
+            alt=""
+            width="550"
+            height="503"
+          />
+          <div class="breakdown">
+            <div>
+              <span><b class="dot pre"></b>사전 지출</span
+              ><strong id="preSum">0원</strong>
+            </div>
+            <div>
+              <span><b class="dot post"></b>사후 지출</span
+              ><strong id="postSum">0원</strong>
+            </div>
+          </div>
+        </section>
+        <section class="upload card" aria-labelledby="uploadHeading">
+          <h2 id="uploadHeading">영수증 등록</h2>
+          <p class="section-copy">촬영하거나 앨범에서 사진을 선택하세요.</p>
+          <div class="upload-actions">
+            <button type="button" id="cameraBtn" class="upload-choice capture">
+              <span class="choice-icon"><i data-icon="camera"></i></span
+              ><span>영수증 촬영</span><i data-icon="chevron"></i>
+            </button>
+            <button type="button" id="albumBtn" class="upload-choice album">
+              <span class="choice-icon"><i data-icon="image"></i></span
+              ><span>앨범에서 선택</span><i data-icon="chevron"></i>
+            </button>
+          </div>
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            id="cameraFile"
+            hidden
+          />
+          <input type="file" accept="image/*" id="albumFile" hidden />
+        </section>
+      </div>
+      <section class="ledger card" aria-labelledby="ledgerTitle">
+        <div class="ledger-head">
+          <div class="heading-count">
+            <h2 id="ledgerTitle">지출 내역</h2>
+            <span id="listCount" class="count">0</span>
+          </div>
+          <div class="filters" role="group" aria-label="지출 구분 필터">
+            <button type="button" data-filter="전체" aria-pressed="true">
+              전체</button
+            ><button type="button" data-filter="사전" aria-pressed="false">
+              사전</button
+            ><button type="button" data-filter="사후" aria-pressed="false">
+              사후
+            </button>
+          </div>
+        </div>
+        <div id="expenses" class="expenses"></div>
+      </section>
+      <section class="export-card card">
+        <span class="file-icon" data-icon="filecheck"></span>
+        <div class="export-info">
+          <h2>활동지원비 정산서</h2>
+          <p>지출 내역과 영수증을 한 파일로 모아요.</p>
+        </div>
+        <button type="button" class="primary" id="reportBtn">
+          <i data-icon="filepen"></i>정산서 작성<i data-icon="chevron"></i>
+        </button>
+      </section>
+      <div class="storage-foot">
+        <i data-icon="device"></i
+        ><span id="saveLabel">이 기기에 자동 저장</span>
+      </div>
+    </main>
+    <dialog id="sheet" aria-labelledby="dialogTitle">
+      <div class="dialog-shell">
+        <div class="dialog-top">
+          <div>
+            <p class="eyebrow" id="dialogKicker" hidden></p>
+            <h2 id="dialogTitle"></h2>
+          </div>
+          <button
+            class="close-btn"
+            id="closeBtn"
+            type="button"
+            aria-label="닫기"
+          >
+            <i data-icon="close"></i>
+          </button>
+        </div>
+        <div id="dialogContent"></div>
+      </div>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+    <noscript
+      >모아정산을 사용하려면 브라우저에서 자바스크립트를 켜 주세요.</noscript
+    >
+  </body>
+</html>
