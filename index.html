@@ -13,7 +13,9 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%234356df'/%3E%3Cpath d='M11 8l3 2 3-2 3 2 3-2 3 2 3-2v24l-3-2-3 2-3-2-3 2-3-2-3 2z' fill='white'/%3E%3Cpath d='M15 15h10m-10 5h10m-10 5h6' stroke='%234356df' stroke-width='2'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="style.css" />
+    <script defer src="scan.js"></script>
     <script defer src="ocr.js"></script>
+    <script defer src="receipt-entry.js"></script>
     <script defer src="export.js"></script>
     <script defer src="pdf.js"></script>
     <script defer src="app.js"></script>
@@ -98,7 +100,7 @@
         </section>
         <section class="upload card" aria-labelledby="uploadHeading">
           <h2 id="uploadHeading">영수증 등록</h2>
-          <p class="section-copy">촬영하거나 앨범에서 사진을 선택하세요.</p>
+          <p class="section-copy">사진에서 영수증을 찾아 지출 내역을 읽어요.</p>
           <div class="upload-actions">
             <button type="button" id="cameraBtn" class="upload-choice capture">
               <span class="choice-icon"><i data-icon="camera"></i></span

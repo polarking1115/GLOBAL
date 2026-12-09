@@ -799,31 +799,70 @@ body:has(dialog[open]) {
 .seg input:focus-visible + span {
   outline: 2px solid var(--blue);
 }
-.photo-row {
+.receipt-scan {
+  margin-bottom: 17px;
+  background: #f5f6fc;
+  border: 1px solid #e7eaf3;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.scan-overview {
   display: flex;
   align-items: center;
   gap: 14px;
-  background: var(--soft);
-  border-radius: 12px;
-  padding: 12px;
-  margin-bottom: 18px;
 }
-.photo-row img {
+.scan-thumb {
+  padding: 0;
+  flex: none;
+}
+.scan-thumb img {
+  display: block;
   width: 58px;
   height: 72px;
-  object-fit: cover;
+  object-fit: contain;
   border: 1px solid var(--line);
   background: white;
   border-radius: 6px;
 }
-.photo-row button {
-  padding: 0;
-}
-.photo-row strong {
+.scan-summary { flex: 1; min-width: 0; }
+.scan-summary strong {
   display: block;
   font-size: 14px;
   margin-bottom: 3px;
 }
+.scan-summary progress { width: 100%; height: 5px; accent-color: var(--blue); }
+.scan-tools { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; }
+.scan-tools button {
+  min-height: 42px; flex: 1; white-space: nowrap; background: white;
+  border-radius: 8px; border: 1px solid var(--line); color: var(--deep);
+  font-size: 13px; font-weight: 650; padding: 5px 8px;
+}
+.ocr-details { margin-top: 8px; }
+.ocr-details summary { color: var(--muted); cursor: pointer; font-size: 13px; padding: 8px 0; }
+.ocr-details pre {
+  padding: 10px; margin: 0; background: white; border-radius: 7px;
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; font-size: 13px;
+}
+.crop-panel { margin-top: 12px; }
+.crop-frame {
+  display: grid; place-items: center; background: #242b40; border-radius: 11px;
+  padding: 20px; margin-top: 8px;
+}
+.crop-stage { display: inline-block; position: relative; line-height: 0; max-width: 100%; }
+.crop-stage > img { display: block; max-width: 100%; max-height: 47vh; width: auto; height: auto; user-select: none; }
+.crop-stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#cropShade { fill: #10172899; stroke: none; }
+#cropOutline { fill: none; stroke: #a9f3df; stroke-width: 2; vector-effect: non-scaling-stroke; }
+button.crop-corner {
+  position: absolute; transform: translate(-50%,-50%); width: 44px; height: 44px;
+  padding: 0; display: grid; place-items: center; background: none; touch-action: none; cursor: grab;
+}
+button.crop-corner:active:not(:disabled) { transform: translate(-50%,-50%); }
+.crop-corner::after {
+  content: ""; display: block; width: 16px; height: 16px; border-radius: 50%;
+  background: white; border: 3px solid #4555db; box-shadow: 0 0 0 1px white;
+}
+.crop-panel .actions { margin-top: 0; }
 .photo-full {
   display: block;
   max-width: 100%;

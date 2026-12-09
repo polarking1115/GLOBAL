@@ -9,7 +9,7 @@ const port = Number(process.env.PORT || 10000);
 const origin = process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`;
 const assets = new Map([
   ['/', 'index.html'],
-  ...['index.html', 'app.js', 'style.css', 'export.js', 'pdf.js', 'ocr.js', 'hero.webp'].map(file => ['/' + file, file]),
+  ...['index.html', 'app.js', 'style.css', 'export.js', 'pdf.js', 'ocr.js', 'scan.js', 'receipt-entry.js', 'hero.webp'].map(file => ['/' + file, file]),
 ]);
 const ocrAssets = [
   'eng.traineddata', 'kor.traineddata', 'LICENCE-models.txt',
