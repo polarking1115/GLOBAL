@@ -1,0 +1,16 @@
+{
+  "name": "moa-settlement",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node build-photo-ocr.mjs",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@paddleocr/paddleocr-js": "0.4.2",
+    "esbuild": "0.25.12"
+  }
+}

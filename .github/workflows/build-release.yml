@@ -1,0 +1,103 @@
+name: Build Render runtime archive
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-release.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'build-photo-ocr.mjs'
+      - 'photo-ocr-worker.mjs'
+
+concurrency:
+  group: render-runtime-main
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - name: Pack the existing OCR engine, photo reader, and server dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          archive="$RUNNER_TEMP/ocr-assets.tar.gz"
+          tar -xzf ocr-assets.tar.gz -C "$stage" vendor/ocr
+          cp -R vendor/photo-ocr-v1 "$stage/vendor/"
+          cp package.json package-lock.json "$stage/"
+          npm ci --prefix "$stage" --omit=dev --ignore-scripts --no-audit --no-fund
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+            -czf "$archive" -C "$stage" vendor/ocr vendor/photo-ocr-v1 node_modules
+          # Exercise the exact command configured for the existing Render service.
+          verify="$(mktemp -d)"
+          cp "$archive" "$verify/"
+          cd "$verify"
+          tar -xzf ocr-assets.tar.gz
+          node --input-type=module -e 'import pg from "pg"; if (typeof pg.Pool !== "function") process.exit(1)'
+          test -s vendor/ocr/kor.traineddata
+          test ! -e node_modules/esbuild
+          test ! -e node_modules/@paddleocr/paddleocr-js
+          for file in worker.mjs ort-wasm-simd-threaded.mjs ort-wasm-simd-threaded.wasm PP-OCRv5_mobile_det.tar korean_PP-OCRv5_mobile_rec.tar; do
+            test -s "vendor/photo-ocr-v1/$file"
+            test -s "vendor/photo-ocr-v1/$file.br"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: render-runtime
+          path: ${{ runner.temp }}/ocr-assets.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: render-runtime
+          path: ${{ runner.temp }}/runtime
+      - name: Update the runtime archive on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # If build inputs changed, a newer run owns their archive. Unrelated
+          # changes on main can be retained on each ordinary fast-forward push.
+          inputs=(.github/workflows/build-release.yml package.json package-lock.json build-photo-ocr.mjs photo-ocr-worker.mjs)
+          for attempt in 1 2 3; do
+            git fetch origin main
+            if ! git diff --quiet "$GITHUB_SHA" origin/main -- "${inputs[@]}"; then
+              echo "A newer main revision changed the build inputs."
+              exit 0
+            fi
+            git switch --detach origin/main
+            cp "$RUNNER_TEMP/runtime/ocr-assets.tar.gz" ocr-assets.tar.gz
+            git add -- ocr-assets.tar.gz
+            if git diff --cached --quiet; then exit 0; fi
+            git commit -m "Build Render OCR and database runtime"
+            if git push origin HEAD:refs/heads/main; then exit 0; fi
+          done
+          exit 1
