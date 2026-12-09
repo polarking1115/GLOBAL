@@ -110,26 +110,24 @@ function won(value, min) {
 
 function projectFields(body) {
   const activityName = field(body.activityName, 100, true), country = field(body.country, 50);
-  const email = field(body.email, 254);
-  if (email && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) throw invalid('담당자 이메일을 확인해 주세요.');
   const supportAmount = body.supportAmount == null || body.supportAmount === '' ? null : won(body.supportAmount, 0);
-  return {activityName, country, supportAmount, email};
+  return {activityName, country, supportAmount};
 }
 
 function publicProject(row) {
   return {id: row.id, activityName: row.activity_name, country: row.country,
-    supportAmount: row.support_amount == null ? '' : Number(row.support_amount), email: row.email};
+    supportAmount: row.support_amount == null ? '' : Number(row.support_amount)};
 }
 
 function fullProjectFields(body) {
-  if (!object(body) || !['activityName','country','supportAmount','email'].every(key=>Object.hasOwn(body,key)))
+  if (!object(body) || !['activityName','country','supportAmount'].every(key=>Object.hasOwn(body,key)))
     throw invalid('사업 기본정보를 확인해 주세요.');
   const fields=projectFields(body);
   return {...fields,supportAmount:fields.supportAmount ?? ''};
 }
 
 function sameProjectFields(a,b) {
-  return a.activityName===b.activityName && a.country===b.country && a.supportAmount===b.supportAmount && a.email===b.email;
+  return a.activityName===b.activityName && a.country===b.country && a.supportAmount===b.supportAmount;
 }
 
 function imageData(value, isSignature = false) {
@@ -171,8 +169,8 @@ function imageData(value, isSignature = false) {
 function submissionData(body, project) {
   if (!uuid.test(body.requestId) || !object(body.meta) || !Array.isArray(body.entries) ||
       !body.entries.length || body.entries.length > 100) throw invalid('서명과 영수증 내역을 확인해 주세요.');
-  const {activityName, country, supportAmount, email} = project;
-  const meta = {activityName, country, supportAmount, email};
+  const {activityName, country, supportAmount} = project;
+  const meta = {activityName, country, supportAmount};
   for (const key of ['author', 'accountHolder', 'bankName', 'accountNumber']) meta[key] = field(body.meta[key], 50, true);
   const entries = body.entries.map(entry => {
     if (!object(entry) || !['사전', '사후'].includes(entry.category) || typeof entry.date !== 'string' ||
@@ -185,6 +183,13 @@ function submissionData(body, project) {
       description:field(entry.description,500,true), note:field(entry.note,140), imageDataUrl:imageData(entry.imageDataUrl)};
   });
   return {meta, entries, signature:imageData(body.signature,true)};
+}
+
+function readSubmission(payload) {
+  const data=JSON.parse(payload);
+  // Historical signed records retain the original payload in storage.
+  delete data.meta.email;
+  return data;
 }
 
 async function readBody(req, limit) {
@@ -227,7 +232,7 @@ async function authorize(query, req, id, role, lock='') {
   const digest = hash(match[1]);
   const condition = role === 'admin' ? 'admin_hash=?' : role === 'invite' ? 'invite_hash=?' : '(admin_hash=? OR invite_hash=?)';
   const args = role === 'either' ? [id,digest,digest] : [id,digest];
-  const [row] = await query(`SELECT id,activity_name,country,support_amount,email FROM moa_projects WHERE id=? AND ${condition}${lock}`, args);
+  const [row] = await query(`SELECT id,activity_name,country,support_amount FROM moa_projects WHERE id=? AND ${condition}${lock}`, args);
   if (!row) throw forbidden();
   return publicProject(row);
 }
@@ -241,13 +246,16 @@ async function submit(database, req, project) {
     const data = submissionData(body, signedFields);
     const payload = JSON.stringify(data), digest = hash(payload);
     const args = [project.id, body.requestId];
-    const previousSql = 'SELECT id,submitted_at,payload_hash FROM moa_submissions WHERE project_id=? AND request_id=?';
+    const previousSql = `SELECT id,submitted_at,CASE WHEN payload_hash<>? THEN payload END AS prior_payload
+      FROM moa_submissions WHERE project_id=? AND request_id=?`;
     return await database.transaction(async (query,lock) => {
       // Serialize the signed snapshot with edits and deletion of this project.
       const current = await authorize(query,req,project.id,'invite',lock);
-      let [row] = await query(previousSql,args);
+      let [row] = await query(previousSql,[digest,...args]);
       if (row) {
-        if (row.payload_hash !== digest) throw new RequestError(409, '이 제출 번호로 다른 내용이 이미 접수됐어요.');
+        // A pre-removal digest also covered the retired metadata field.
+        if (row.prior_payload && JSON.stringify(readSubmission(row.prior_payload)) !== payload)
+          throw new RequestError(409, '이 제출 번호로 다른 내용이 이미 접수됐어요.');
       } else {
         if (!sameProjectFields(current,signedFields)) throw new RequestError(409,'사업 정보가 변경됐어요. 바뀐 내용을 확인한 뒤 다시 서명해 주세요.','PROJECT_CHANGED');
         await checkLimit(query, 'submit/'+project.id+'/'+caller(req), 60);
@@ -270,9 +278,9 @@ async function changeProject(db,req,id) {
     return db.transaction(async (query,lock)=>{
       const current=await authorize(query,req,id,'admin',lock);
       if (!sameProjectFields(previous,current)) throw new RequestError(409,'사업 정보가 변경됐어요. 최신 정보를 확인한 뒤 다시 저장해 주세요.');
-      const [updated]=await query(`UPDATE moa_projects SET activity_name=?,country=?,support_amount=?,email=? WHERE id=?
-        RETURNING id,activity_name,country,support_amount,email`,
-        [next.activityName,next.country,next.supportAmount==='' ? null : next.supportAmount,next.email,id]);
+      const [updated]=await query(`UPDATE moa_projects SET activity_name=?,country=?,support_amount=? WHERE id=?
+        RETURNING id,activity_name,country,support_amount`,
+        [next.activityName,next.country,next.supportAmount==='' ? null : next.supportAmount,id]);
       return {project:publicProject(updated)};
     });
   }
@@ -309,7 +317,7 @@ async function route(req) {
     await checkLimit(query, 'create/'+caller(req), 30);
     const projectId = randomUUID(), adminToken = token(), inviteToken = token();
     await query(`INSERT INTO moa_projects(id,admin_hash,invite_hash,activity_name,country,support_amount,email)
-      VALUES(?,?,?,?,?,?,?)`, [projectId,hash(adminToken),hash(inviteToken),data.activityName,data.country,data.supportAmount,data.email]);
+      VALUES(?,?,?,?,?,?,'')`, [projectId,hash(adminToken),hash(inviteToken),data.activityName,data.country,data.supportAmount]);
     return {projectId, adminToken, inviteToken};
   }
   if (!submissions) {
@@ -327,7 +335,7 @@ async function route(req) {
   if (sid && req.method === 'GET') {
     const [row] = await query('SELECT submitted_at,reviewed,payload FROM moa_submissions WHERE project_id=? AND id=?',[id,sid]);
     if (!row) throw missing();
-    return {id:sid, submittedAt:row.submitted_at, reviewed:!!row.reviewed, ...JSON.parse(row.payload)};
+    return {id:sid, submittedAt:row.submitted_at, reviewed:!!row.reviewed, ...readSubmission(row.payload)};
   }
   if (sid && req.method === 'PATCH') {
     const {reviewed} = await readBody(req, 1024);

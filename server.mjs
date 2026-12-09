@@ -1,13 +1,10 @@
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { handleHostedMail } from './hosted-mail.mjs';
 import { handleProjects } from './projects.mjs';
 
 const port = Number(process.env.PORT || 10000);
-const origin = process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`;
 const assets = new Map([
   ['/', 'index.html'],
   ...['index.html', 'app.js', 'style.css', 'export.js', 'pdf.js', 'ocr.js', 'scan.js', 'receipt-entry.js', 'receipt-photo.js', 'hero.webp',
@@ -32,7 +29,6 @@ const types = {
   webp: 'image/webp', txt: 'text/plain; charset=utf-8', traineddata: 'application/octet-stream',
   mjs:'text/javascript; charset=utf-8', wasm:'application/wasm', tar:'application/octet-stream',
 };
-const mailRoutes = new Set(['/api/mail/status', '/api/mail/setup', '/api/mail/send']);
 
 async function dispatch(req, res) {
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -43,21 +39,6 @@ async function dispatch(req, res) {
   }
   const pathname = req.url.split('?', 1)[0];
   if (pathname==='/api/projects' || pathname.startsWith('/api/projects/')) return handleProjects(req,res);
-  if (mailRoutes.has(pathname)) {
-    if (req.method !== 'POST') {
-      res.writeHead(405, { Allow: 'POST' }).end();
-      return;
-    }
-    const headers = new Headers();
-    for (const key of ['origin', 'content-type', 'content-length']) {
-      if (req.headers[key] !== undefined) headers.set(key, req.headers[key]);
-    }
-    const request = new Request(new URL(pathname, origin), { method: 'POST', headers, body: Readable.toWeb(req), duplex: 'half' });
-    const response = await handleHostedMail(request, { MOA_MAIL_SECRET: process.env.MOA_MAIL_SECRET });
-    res.writeHead(response.status, Object.fromEntries(response.headers));
-    res.end(await response.text());
-    return;
-  }
   const file = assets.get(pathname);
   if (!file) {
     res.writeHead(404).end();

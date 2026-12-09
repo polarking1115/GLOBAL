@@ -26,8 +26,6 @@
       '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
     download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
     share: '<path d="M12 15V3m-4 4 4-4 4 4M6 10H4v11h16V10h-2"/>',
-    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
-    check: '<path d="m5 12 4 4 10-10"/>',
   };
   function icons(root = document) {
     for (const el of root.querySelectorAll("[data-icon]"))
@@ -58,7 +56,6 @@
     bankName: "",
     accountNumber: "",
     author: "",
-    email: "",
   };
   const incomingUrl = new URL(location.href);
   const incomingFragment = new URLSearchParams(incomingUrl.hash.slice(1));
@@ -69,7 +66,7 @@
     if (!project) return {};
     return {
       activityName: project.activityName, country: project.country ?? "",
-      supportAmount: project.supportAmount ?? "", email: project.email ?? "",
+      supportAmount: project.supportAmount ?? "",
     };
   }
   async function projectApi(suffix = "", body) {
@@ -120,7 +117,7 @@
     database,
     filter = "전체",
     ready = false;
-  let mailGrant = "", grantRecipient = "", sharedRecipient = "", toastTimer;
+  let toastTimer;
   let cleanupSheet,
     busy = false,
     dirty = false,
@@ -175,7 +172,11 @@
     entries = rows.sort(
       (a, b) => a.created - b.created || a.id.localeCompare(b.id),
     );
-    meta = { ...defaults, ...saved, ...projectMeta() };
+    const {email, ...settings} = saved || {};
+    const previous = { ...defaults, ...settings };
+    meta = { ...previous, ...projectMeta() };
+    if (project && typeof email === "string" && rows.length)
+      await migrateSubmissionHash(previous, email, entries);
     render();
   }
   async function init() {
@@ -199,15 +200,6 @@
       $("saveLabel").textContent = "현재 탭에 임시 보관";
     } finally {
       if (projectMode) Object.assign(meta, projectMeta());
-      if (sharedRecipient) {
-        meta = { ...meta, email: sharedRecipient };
-        try {
-          await write("settings", meta, "active");
-        } catch {
-          storeMessage("공유받은 담당자 이메일은 이번 화면에만 적용됐어요.");
-        }
-        showToast("담당자 이메일을 공유 주소에서 불러왔어요.");
-      }
       ready = true;
       render();
     }
@@ -445,9 +437,9 @@
           "지출금액 (원)",
           "amount",
           record.amount,
-          'inputmode="numeric" pattern="[0-9,]+" maxlength="14" placeholder="0" required',
+          'inputmode="numeric" pattern="[0-9,]+" maxlength="14" required',
         ) +
-        '</div><label class="field">세부지출내역<textarea name="description" rows="2" maxlength="500" required placeholder="예: 사전 모임 연습실 대여">' +
+        '</div><label class="field">세부지출내역<textarea name="description" rows="2" maxlength="500" required>' +
         escapeHtml(record.description) +
         "</textarea></label>" +
         field(
@@ -552,50 +544,6 @@
         };
       };
   }
-  function rememberGrant(token, owner = false) {
-    mailGrant = token;
-    try {
-      sessionStorage.setItem("moaMailGrant", token);
-      if (owner) localStorage.setItem("moaOwnerMailGrant", token);
-    } catch {}
-  }
-  function loadShareLink() {
-    const fragment = new URLSearchParams(location.hash.slice(1));
-    if (fragment.has("mail") || fragment.has("to")) {
-      const token = fragment.get("mail") || "";
-      const address = fragment.get("to") || "";
-      rememberGrant(token.length <= 3500 ? token : "");
-      if (!token && address.length <= 254 && /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(address))
-        sharedRecipient = address;
-      history.replaceState(null, "", location.pathname + location.search);
-    } else {
-      try {
-        mailGrant = sessionStorage.getItem("moaMailGrant") ?? localStorage.getItem("moaOwnerMailGrant") ?? "";
-      } catch {}
-    }
-  }
-  async function mailApi(route, payload) {
-    let response;
-    try {
-      response = await fetch("/api/mail/" + route, {
-        method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify(payload), cache: "no-store", referrerPolicy: "no-referrer"
-      });
-    } catch {
-      throw new Error(route === "send"
-        ? "메일 서버의 접수 여부를 확인할 수 없어요. 먼저 받은편지함을 확인하거나 같은 발송 버튼으로 재시도하세요."
-        : "메일 서비스에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.");
-    }
-    const result = await response.json().catch(() => null);
-    if (!response.ok || !result || result.error) throw new Error(result?.error || "메일 서비스 응답을 확인할 수 없어요. 잠시 후 다시 시도하세요.");
-    if (route === "send" && result.sent !== true) throw new Error("메일 서버의 접수 여부를 확인할 수 없어요. 받은편지함을 확인한 뒤 재시도하세요.");
-    return result;
-  }
-  async function readGrant() {
-    const status = await mailApi("status", {token: mailGrant});
-    if (!status.configured || !status.recipient) throw new Error("메일 발송 링크를 확인할 수 없어요. 담당자에게 새 링크를 요청해 주세요.");
-    grantRecipient = status.recipient;
-  }
   function openSettings(report = false, draft = meta) {
     const r = report ? " required" : "";
     const locked = project ? " readonly" : "";
@@ -603,7 +551,7 @@
     openSheet(
       report ? "정산 정보 입력" : "정산 정보 설정",
       '<form id="metaForm"><div class="fields">' +
-        (project ? '<p class="hint">사업 정보와 담당자 이메일은 담당자가 설정했습니다.</p>' : "") +
+        (project ? '<p class="hint">사업 정보는 담당자가 설정했습니다.</p>' : "") +
         field(
           "사업명",
           "activityName",
@@ -615,7 +563,7 @@
           "파견국가",
           "country",
           draft.country,
-          'maxlength="50" placeholder="예: 일본"' + locked,
+          'maxlength="50"' + locked,
         ) +
         field(
           "지원금액 (원)",
@@ -650,19 +598,11 @@
           draft.author,
           'maxlength="50" placeholder="서명할 분의 성명"' + r,
         ) +
-        '<h3 class="field-title form-section">메일 공유</h3>' +
-        field(
-          "담당자 이메일 (선택)",
-          "email",
-          grantRecipient || draft.email,
-          'maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="name@example.com"' + (grantRecipient || project ? " readonly" : ""),
-          "email",
-        ) +
-        '<p class="hint">'+ (project ? "서명 후 담당자의 사업 제출함으로 제출할 수 있어요." : grantRecipient ? "이 링크로 발송할 담당자 주소예요." : "입력한 주소를 공유 링크에 함께 담을 수 있어요.") + '</p></div><div class="actions"><button class="primary" type="submit">' +
+        '</div><div class="actions"><button class="primary" type="submit">' +
         (report ? '서명 단계로<i data-icon="chevron"></i>' : "설정 저장") +
         "</button></div></form>" +
         (!report && !project
-          ? '<div class="action-pair"><button type="button" class="setup-link" id="mailConfig">발송 계정 설정</button><button type="button" class="setup-link" id="openShare">웹 링크 공유</button></div>'
+          ? '<button type="button" class="setup-link full" id="openShare">웹 링크 공유</button>'
           : ""),
       report ? "정산서 작성 · 1 / 2" : "",
     );
@@ -732,38 +672,19 @@
         busy = false;
       }
     };
-    if (!report && !project) {
-      $("mailConfig").onclick = () => openMailConfig(values());
-      $("openShare").onclick = () => {
-        if (form.elements.email.reportValidity()) openShare(values());
-      };
-    }
+    if (!report && !project) $("openShare").onclick = () => openShare(values());
   }
   function openShare(draft) {
     openSheet(
       "웹 링크 공유",
-      '<div class="fields">' +
-        field("담당자 이메일 (선택)", "shareRecipient", grantRecipient || draft.email,
-          'maxlength="254" placeholder="name@example.com" autocapitalize="none" spellcheck="false"' + (grantRecipient ? " readonly" : ""), "email") +
-        '<p class="hint">' + (grantRecipient
-          ? "이 링크를 받은 사람은 서명한 PDF를 위 담당자에게 바로 발송할 수 있어요."
-          : "담당자 주소가 자동 입력돼요. 작성자는 서명 후 PDF를 자신의 메일 앱으로 보낼 수 있어요.") +
-        '</p><label class="field">공유 주소<input id="shareUrl" readonly></label></div>' +
+      '<p class="hint">사업에 정산서를 제출하려면 담당자가 보낸 참여자 제출 링크로 접속하세요.</p>' +
+        '<label class="field">공유 주소<input id="shareUrl" readonly></label>' +
         '<div class="actions"><button class="primary" id="copyUrl">링크 복사</button>' +
-        (navigator.share ? '<button class="quiet" id="systemShare">공유하기</button>' : "") +
-        '</div><button class="setup-link full" id="shareMailSetup" type="button">발송 계정 설정</button>'
+        (navigator.share ? '<button class="quiet" id="systemShare">공유하기</button>' : "") + '</div>'
     );
-    const email = content.querySelector('[name="shareRecipient"]'), urlField = $("shareUrl");
-    const updateLink = () => {
-      const url = new URL(location.pathname, location.origin);
-      const address = email.value.trim();
-      if (grantRecipient && mailGrant) url.hash = "mail=" + encodeURIComponent(mailGrant);
-      else if (address && email.validity.valid) url.hash = "to=" + encodeURIComponent(address);
-      urlField.value = url.href;
-    };
-    updateLink(); email.oninput = updateLink;
+    const urlField = $("shareUrl");
+    urlField.value = new URL(location.pathname, location.origin).href;
     $("copyUrl").onclick = async () => {
-      if (!email.reportValidity()) return;
       try {
         await navigator.clipboard.writeText(urlField.value);
         showToast("공유 링크를 복사했어요.");
@@ -773,17 +694,15 @@
       }
     };
     if ($("systemShare")) $("systemShare").onclick = async () => {
-      if (!email.reportValidity()) return;
       try {
         await navigator.share({title: "KYWA 참가자 정산 시스템", url: urlField.value});
       } catch (error) {
         if (error.name !== "AbortError") showToast("링크 복사를 이용해 주세요.");
       }
     };
-    $("shareMailSetup").onclick = () => openMailConfig({...draft, email: email.value.trim()});
-    addBack(() => openSettings(false, {...draft, email: email.value.trim()}));
+    if (draft) addBack(() => openSettings(false, draft));
   }
-  $("shareBtn").onclick = () => { if (ready && !projectMode) openShare(meta); };
+  $("shareBtn").onclick = () => { if (ready && !projectMode) openShare(); };
   function addBack(fn, label = "정산 정보로 돌아가기") {
     const back = document.createElement("button");
     back.type = "button";
@@ -791,40 +710,6 @@
     back.textContent = label;
     back.onclick = fn;
     content.append(back);
-  }
-  function openMailConfig(draft) {
-    openSheet(
-      "메일 발송 링크 만들기",
-      '<p class="dialog-help">참가자가 앱 안에서 바로 발송할 수 있게 하려면 Resend에서 인증한 발신 주소와 발송용 API 키를 입력하세요. 발송 링크는 30일간 유효합니다. 일반 공유 링크에서는 각자의 메일 앱으로 보낼 수 있어요.</p>' +
-      '<form id="mailSetup"><div class="fields">' +
-        field("받는 사람 · 담당자 이메일", "to", draft.email || "", 'required maxlength="254" placeholder="name@example.com"', "email") +
-        field("보내는 이메일", "from", "", 'required maxlength="254" placeholder="sender@example.com"', "email") +
-        field("Resend 발송용 API 키", "apiKey", "", 'required maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="re_…"', "password") +
-      '</div><div class="actions"><button class="primary" type="submit">발송 링크 만들기</button></div></form>'
-    );
-    const form = $("mailSetup");
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      if (busy) return;
-      busy = true;
-      const button = form.querySelector("button"); button.disabled = true;
-      try {
-        const result = await mailApi("setup", Object.fromEntries(new FormData(form)));
-        if (!result.token || !result.recipient) throw new Error("발송 링크를 만들지 못했어요. 다시 시도해 주세요.");
-        rememberGrant(result.token, true);
-        grantRecipient = result.recipient;
-        meta = {...meta, email: grantRecipient};
-        await write("settings", meta, "active").catch(() => {});
-        openShare({...draft, email: grantRecipient});
-        showToast("담당자에게 바로 발송할 수 있는 링크를 만들었어요.");
-      } catch (err) {
-        fail(err.message || "메일 설정을 확인해 주세요.");
-      } finally {
-        form.elements.apiKey.value = "";
-        busy = false; button.disabled = false;
-      }
-    };
-    addBack(() => openSettings(false, draft));
   }
   function signaturePad(canvas, onChange) {
     const rect = canvas.getBoundingClientRect();
@@ -912,48 +797,6 @@
     anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
-  const toBase64 = (blob) =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result).split(",")[1]);
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  async function buildMailDraft(pdf, filename, recipient) {
-    const encodeText = (text) =>
-      btoa(String.fromCharCode(...new TextEncoder().encode(text)));
-    const encodedName = encodeURIComponent(filename).replace(/['()*!]/g,
-      (char) => "%" + char.charCodeAt(0).toString(16).toUpperCase());
-    const boundary = "moa_" + uid();
-    const body = encodeText("안녕하세요.\r\n\r\n활동지원비 정산서와 영수증을 첨부합니다.\r\n");
-    const subject = encodeText("활동지원비 정산서 제출");
-    const lines = [
-      "X-Unsent: 1",
-      "Date: " + new Date().toUTCString(),
-      ...(recipient ? ["To: " + recipient] : []),
-      "Subject: =?UTF-8?B?" + subject + "?=",
-      "MIME-Version: 1.0",
-      'Content-Type: multipart/mixed; boundary="' + boundary + '"',
-      "", "--" + boundary,
-      'Content-Type: text/plain; charset="utf-8"',
-      "Content-Transfer-Encoding: base64", "",
-      body.replace(/.{1,76}/g, "$&\r\n").trimEnd(),
-      "--" + boundary,
-      'Content-Type: application/pdf; name="settlement.pdf"',
-      "Content-Transfer-Encoding: base64",
-      "Content-Disposition: attachment;",
-      " filename*=UTF-8''" + encodedName, "", "",
-    ];
-    const encodedPdf = await toBase64(pdf);
-    // Split long base64 strings in chunks divisible by the MIME line length.
-    const chunks = [lines.join("\r\n")];
-    const step = 76 * 1024;
-    for (let i = 0; i < encodedPdf.length; i += step) {
-      chunks.push(encodedPdf.slice(i, i + step).replace(/.{1,76}/g, "$&\r\n"));
-    }
-    chunks.push("--" + boundary + "--\r\n");
-    return new Blob(chunks, {type:"message/rfc822"});
-  }
   // A single IndexedDB transaction lets two tabs reserve the same signed draft safely.
   function submissionRecords(update) {
     if (!database) return Promise.resolve(update(temporarySubmissions));
@@ -973,20 +816,36 @@
       tx.onabort = tx.onerror = () => reject(error || tx.error || new Error("제출 상태를 저장하지 못했어요."));
     });
   }
+  async function submissionHash(metadata, entries) {
+    const bytes = new TextEncoder().encode(JSON.stringify({meta:metadata, entries}));
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+  }
+  async function migrateSubmissionHash(metadata, email, entries) {
+    const tickets = await reqResult(database.transaction("settings").objectStore("settings").get("submissions"));
+    if (!tickets?.some(ticket => !ticket.hashWithoutEmail)) return;
+    // Older tickets included the address in their fingerprint. Keep that identifier
+    // for already-open older tabs and let the current form reuse the same request.
+    const legacyHash = await submissionHash({...metadata, email}, entries);
+    if (!tickets.some(ticket => ticket.hash === legacyHash && !ticket.hashWithoutEmail)) return;
+    const currentHash = await submissionHash(metadata, entries);
+    await submissionRecords(records => {
+      const ticket = records.find(item => item.hash === legacyHash);
+      if (ticket) ticket.hashWithoutEmail = currentHash;
+    });
+  }
   async function submissionFor(snapshot) {
     const {receipts, ...metadata} = snapshot;
-    const payload = {meta: metadata, entries: receipts};
-    const bytes = new TextEncoder().encode(JSON.stringify(payload));
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    const payload = {meta:metadata, entries:receipts};
+    const hash = await submissionHash(metadata, receipts);
     const seen = await submissionRecords(records => ({
-      existing: records.find(r => r.hash === hash), previous: records.at(-1)?.requestId,
+      existing: records.find(r => r.hash === hash || r.hashWithoutEmail === hash), previous: records.at(-1)?.requestId,
     }));
     return {payload, hash, ...seen};
   }
   async function submitToProject(draft, signature) {
     const reserved = await submissionRecords(records => {
-      const existing = records.find(r => r.hash === draft.hash);
+      const existing = records.find(r => r.hash === draft.hash || r.hashWithoutEmail === draft.hash);
       if (existing) return existing;
       if (records.at(-1)?.requestId !== draft.previous)
         throw new Error("다른 탭에서 제출 정보가 변경됐어요. 정산 정보를 다시 열어 접수 상태를 확인해 주세요.");
@@ -1040,27 +899,15 @@
         escapeHtml(snapshot.accountHolder) +
         '</p></div><div class="signature-title"><h3 class="field-title">정산자 서명 · ' +
         escapeHtml(snapshot.author) +
-        '</h3><button type="button" class="text-button" id="clearSign">다시 쓰기</button></div><div class="signature-wrap"><canvas id="signature" width="1000" height="340" aria-label="정산자 서명란. 손가락이나 펜으로 서명하세요."></canvas><span id="signHint" class="signature-hint">여기에 손가락으로 서명하세요</span></div><div class="action-stack"><button class="primary" id="downloadPdf"><i data-icon="download"></i>PDF 다운로드</button><div class="action-pair"><button class="quiet" id="downloadHwpx"><i data-icon="filepen"></i>한글 원본</button><button class="secondary" id="sendPdf"><i data-icon="mail"></i>메일 발송</button></div></div><p class="fineprint" id="sendTo"></p><p id="exportStatus" class="hint" role="status"></p>',
+        '</h3><button type="button" class="text-button" id="clearSign">다시 쓰기</button></div><div class="signature-wrap"><canvas id="signature" width="1000" height="340" aria-label="정산자 서명란. 손가락이나 펜으로 서명하세요."></canvas><span id="signHint" class="signature-hint">여기에 손가락으로 서명하세요</span></div><div class="action-stack"><button class="primary" id="downloadPdf"><i data-icon="download"></i>PDF 다운로드</button><button class="quiet" id="downloadHwpx"><i data-icon="filepen"></i>한글 원본 다운로드</button></div><p id="exportStatus" class="hint" role="status"></p>',
       "정산서 작성 · 2 / 2",
     );
-    $("sendTo").textContent = snapshot.email
-      ? "받는 사람 · " + snapshot.email
-      : "메일 작성할 때 받는 사람을 입력할 수 있어요.";
-    let cachedHwpx,
-      cachedPdf,
-      requestId = uid(),
-      sent = false;
+    let cachedHwpx, cachedPdf;
     const pad = signaturePad($("signature"), () => {
       dirty = pad.has();
       $("signHint").hidden = pad.has();
       cachedHwpx = null;
       cachedPdf = null;
-      requestId = uid();
-      sent = false;
-      $("sendPdf").disabled = false;
-      setMailLabel();
-      compose.hidden = true;
-      shareFile = null;
       $("exportStatus").textContent = "";
       if (content.querySelector(".error"))
         content.querySelector(".error").hidden = true;
@@ -1101,93 +948,8 @@
       .replace(/[<>:"/\\|?*\x00-\x1f]/g, "_")
       .slice(0, 60);
     const name = "활동지원비 정산서_" + suffix;
-    const directMail = Boolean(mailGrant && grantRecipient);
-    const setMailLabel = () => {
-      $("sendPdf").innerHTML = '<i data-icon="mail"></i>' + (directMail ? "메일 발송" : "메일로 보내기");
-      icons($("sendPdf"));
-    };
-    setMailLabel();
-    const compose = document.createElement("section");
-    compose.className = "form-section";
-    compose.hidden = true;
-    compose.innerHTML =
-      '<h3 class="field-title">PDF 첨부 메일 작성</h3><p id="composeReason" class="hint" role="status"></p>' +
-      field("받는 사람", "composeTo", snapshot.email,
-        'maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="담당자 이메일"' +
-        (grantRecipient ? " readonly" : ""), "email") +
-      '<button type="button" class="text-button" id="copyMailTo">주소 복사</button>' +
-      '<p class="hint" id="composeHelp"></p><div class="action-stack">' +
-      '<button class="primary" type="button" id="shareMailPdf">메일 앱으로 보내기</button>' +
-      '<button class="secondary" type="button" id="saveMailDraft">PDF 첨부 초안 저장 (.eml)</button>' +
-      '<button class="quiet" type="button" id="openMailComposer">PDF 저장 후 메일 열기</button>' +
-      '</div><p id="composeStatus" class="hint" role="status"></p>';
-    $("exportStatus").after(compose);
-    const recipientField = compose.querySelector('[name="composeTo"]');
-    let shareFile = null;
-    function showComposer(reason = "") {
-      if (!cachedPdf) return;
-      shareFile = typeof File === "function"
-        ? new File([cachedPdf], name + ".pdf", {type:"application/pdf"})
-        : null;
-      let canSharePdf = false;
-      try {
-        canSharePdf = Boolean(shareFile && navigator.share && navigator.canShare?.({files:[shareFile]}));
-      } catch {}
-      $("shareMailPdf").hidden = !canSharePdf;
-      $("openMailComposer").hidden = canSharePdf;
-      $("composeReason").textContent = reason;
-      $("composeReason").hidden = !reason;
-      $("composeHelp").textContent = canSharePdf
-        ? "주소를 복사한 뒤 메일 앱을 선택하세요. PDF가 첨부되면 받는 사람을 붙여넣고 전송하세요."
-        : "초안(.eml)을 편집할 수 있는 메일 프로그램에서 열어 전송하세요. 웹메일에서는 ‘PDF 저장 후 메일 열기’를 누르고 PDF를 직접 첨부하세요.";
-      $("composeStatus").textContent = "";
-      compose.hidden = false;
-      compose.scrollIntoView({block:"nearest"});
-    }
-    $("copyMailTo").onclick = async () => {
-      const address = recipientField.value.trim();
-      if (!address) { recipientField.focus(); $("composeStatus").textContent = "복사할 담당자 이메일을 입력하세요."; return; }
-      if (!recipientField.reportValidity()) return;
-      try { await navigator.clipboard.writeText(address); $("composeStatus").textContent = "받는 사람 주소를 복사했어요."; }
-      catch { recipientField.focus(); recipientField.select(); $("composeStatus").textContent = "선택된 이메일 주소를 복사해 주세요."; }
-    };
-    $("openMailComposer").onclick = () => {
-      if (busy || !cachedPdf || !recipientField.reportValidity()) return;
-      download(cachedPdf, name + ".pdf");
-      const to = encodeURIComponent(recipientField.value.trim()).replace(/%40/gi, "@");
-      const subject = encodeURIComponent("활동지원비 정산서 제출");
-      const body = encodeURIComponent("안녕하세요.\n\n활동지원비 정산서를 제출합니다.");
-      $("composeStatus").textContent = "메일 작성창에서 방금 내려받은 PDF를 첨부하고 전송하세요.";
-      location.href = "mailto:" + to + "?subject=" + subject + "&body=" + body;
-      dirty = false;
-    };
-    $("shareMailPdf").onclick = async () => {
-      if (busy || !shareFile || !recipientField.reportValidity()) return;
-      busy = true;
-      try {
-        // This call runs directly in the click gesture after PDF generation.
-        await navigator.share({files:[shareFile], title:"활동지원비 정산서 제출"});
-        $("composeStatus").textContent = "공유 창에서 선택한 메일 앱의 받는 사람과 전송 여부를 확인하세요.";
-      } catch (error) {
-        if (error.name !== "AbortError") $("openMailComposer").hidden = false;
-        $("composeStatus").textContent = error.name === "AbortError"
-          ? "공유 창을 닫았어요. 메일 앱을 다시 선택할 수 있어요."
-          : "이 기기에서 파일 공유를 열 수 없어요. PDF 첨부 초안을 이용해 주세요.";
-      } finally { busy = false; }
-    };
-    $("saveMailDraft").onclick = async () => {
-      if (busy || !cachedPdf || !recipientField.reportValidity()) return;
-      busy = true;
-      try {
-        const draft = await buildMailDraft(cachedPdf, name + ".pdf", recipientField.value.trim());
-        download(draft, name + ".eml");
-        dirty = false;
-        $("composeStatus").textContent = "메일 초안을 저장했어요. 메일 프로그램에서 열고 전송하세요.";
-      } catch { $("composeStatus").textContent = "메일 초안을 저장하지 못했어요. PDF를 내려받아 첨부해 주세요."; }
-      finally { busy = false; }
-    };
     async function act(kind) {
-      if (busy || (kind === "mail" && sent) || (kind === "submit" && submission?.existing?.id)) return;
+      if (busy || (kind === "submit" && submission?.existing?.id)) return;
       if (!signedImage()) {
         fail("정산자 서명란에 먼저 서명해 주세요.");
         return;
@@ -1216,41 +978,11 @@
             ...snapshot,
             signatureDataUrl: signedImage(),
           });
-        if (kind !== "hwpx" && !cachedPdf)
-          cachedPdf = await SettlementPDF.buildPdf(cachedHwpx);
-        if (kind === "mail" && !directMail) {
-          status.textContent = "";
-          showComposer();
-        } else if (kind === "mail") {
-          if (cachedPdf.size > 12 * 1024 * 1024)
-            throw new Error(
-              "PDF가 바로 발송할 수 있는 크기(12MB)를 넘었어요. 메일 앱의 첨부 기능을 이용해 주세요.",
-            );
-          if (snapshot.email !== grantRecipient) throw new Error("발송 링크에 지정된 담당자 주소를 확인해 주세요.");
-          status.textContent = snapshot.email + "에 PDF를 발송하는 중…";
-          await mailApi("send", {
-            token: mailGrant,
-            to: grantRecipient,
-            requestId,
-            filename: name + ".pdf",
-            pdfBase64: await toBase64(cachedPdf),
-          });
-          sent = true;
-          compose.hidden = true;
-          status.textContent =
-            snapshot.email + " 발송을 메일 서버가 접수했어요.";
-          $("sendPdf").innerHTML = '<i data-icon="check"></i>발송 완료';
-          icons($("sendPdf"));
-        } else {
-          const isPdf = kind === "pdf";
-          download(
-            isPdf ? cachedPdf : cachedHwpx,
-            name + (isPdf ? ".pdf" : ".hwpx"),
-          );
-          status.textContent =
-            (isPdf ? "PDF" : "한글 원본") + " 다운로드를 시작했어요.";
-        }
-        if (kind !== "mail" || sent) dirty = false;
+        const isPdf = kind === "pdf";
+        if (isPdf && !cachedPdf) cachedPdf = await SettlementPDF.buildPdf(cachedHwpx);
+        download(isPdf ? cachedPdf : cachedHwpx, name + (isPdf ? ".pdf" : ".hwpx"));
+        status.textContent = (isPdf ? "PDF" : "한글 원본") + " 다운로드를 시작했어요.";
+        dirty = false;
       } catch (err) {
         status.textContent = "";
         if (kind === "submit" && err.code === "PROJECT_CHANGED") {
@@ -1262,15 +994,12 @@
           } catch {
             fail("사업 정보가 변경됐어요. 페이지를 새로고침한 후 정산 정보를 다시 확인해 주세요.");
           }
-        } else if (kind === "mail" && cachedPdf) {
-          showComposer(err.message || "바로 발송하지 못했어요. 아래에서 메일 작성을 계속할 수 있어요.");
         } else {
           fail(err.message || "정산서를 처리하지 못했어요. 다시 시도해 주세요.");
         }
       } finally {
         busy = false;
         buttons.forEach((b) => (b.disabled = false));
-        $("sendPdf").disabled = sent;
         if (kind === "submit") syncSubmission();
         else if (submitButton) submitButton.disabled = Boolean(submission.existing?.id);
       }
@@ -1285,7 +1014,6 @@
     }
     $("downloadPdf").onclick = () => act("pdf");
     $("downloadHwpx").onclick = () => act("hwpx");
-    $("sendPdf").onclick = () => act("mail");
     if (submitButton) submitButton.onclick = () => act("submit");
     addBack(() => openSettings(true, snapshot));
   }
@@ -1319,7 +1047,7 @@
     }
     openSheet(
       "이용 안내",
-      '<ol class="guide-list"><li><b>영수증 등록</b><span>영수증 네 모서리가 보이도록 촬영하세요. 앱이 영수증을 잘라 날짜·금액·지출내역을 읽습니다. 사전·사후를 고르고 인식한 내용을 확인하세요. 잘린 부분이 있으면 영역 조정에서 네 모서리를 옮길 수 있어요.</span></li><li><b>정산서 작성</b><span>지출 내역을 확인한 뒤 사업 정보와 지급 계좌를 입력하세요. 담당자 이메일도 미리 저장할 수 있어요.</span></li><li><b>서명과 다운로드</b><span>화면에 서명하면 양식 11의 지출 표, 지급 계좌, 서명과 번호별 영수증이 포함된 PDF와 한글 원본을 받을 수 있어요.</span></li><li><b>메일 발송</b><span>일반 링크에서는 PDF를 메일 앱에 공유하거나 첨부된 메일 초안을 열어 보내세요. 발송 계정을 연결해 만든 링크에서는 서명 후 지정된 담당자에게 바로 보낼 수 있어요.</span></li></ol><p class="fineprint">영수증과 지급 정보는 입력한 브라우저에 저장됩니다. 브라우저 데이터를 지우기 전에 필요한 정산서를 내려받으세요.</p>',
+      '<ol class="guide-list"><li><b>영수증 등록</b><span>영수증 네 모서리가 보이도록 촬영하세요. 앱이 영수증을 잘라 날짜·금액·지출내역을 읽습니다. 사전·사후를 고르고 인식한 내용을 확인하세요. 잘린 부분이 있으면 영역 조정에서 네 모서리를 옮길 수 있어요.</span></li><li><b>정산서 작성</b><span>지출 내역을 확인한 뒤 사업 정보와 지급 계좌를 입력하세요.</span></li><li><b>서명과 다운로드</b><span>화면에 서명하면 양식 11의 지출 표, 지급 계좌, 서명과 번호별 영수증이 포함된 PDF와 한글 원본을 받을 수 있어요.</span></li></ol><p class="fineprint">영수증과 지급 정보는 입력한 브라우저에 저장됩니다. 브라우저 데이터를 지우기 전에 필요한 정산서를 내려받으세요.</p>',
     );
   };
   document.addEventListener("visibilitychange", () => {
@@ -1338,7 +1066,6 @@
     const detail = document.createElement("p");
     detail.textContent = [project.country,
       project.supportAmount != null && project.supportAmount !== "" ? "지원금액 " + money(project.supportAmount) + "원" : "",
-      project.email ? "담당자 " + project.email : "",
     ].filter(Boolean).join(" · ");
     info.replaceChildren(title);
     if (detail.textContent) info.append(detail);
@@ -1370,15 +1097,8 @@
       main.hidden = false;
       return;
     }
-    loadShareLink();
-    if (mailGrant) {
-      try {
-        await readGrant();
-        sharedRecipient = grantRecipient;
-      } catch (err) {
-        storeMessage(err.message || "메일 발송 링크를 확인할 수 없어요. 정산서는 계속 작성할 수 있어요.");
-      }
-    }
+    if (incomingFragment.has("mail") || incomingFragment.has("to"))
+      history.replaceState(null, "", incomingUrl.pathname + incomingUrl.search);
     await init();
   }
   start();

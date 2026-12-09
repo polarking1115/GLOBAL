@@ -98,7 +98,7 @@
     remember(rec,project.activityName);active={...rec,...project};
     history.replaceState(null,'','projects.html?project='+rec.projectId);
     panels('projectPanel','submissionsPanel');el('projectTitle').textContent=project.activityName;
-    el('details').textContent=[project.country,project.supportAmount!==''?'지원금 '+amount(project.supportAmount):'',project.email].filter(Boolean).join(' · ');
+    el('details').textContent=[project.country,project.supportAmount!==''?'지원금 '+amount(project.supportAmount):''].filter(Boolean).join(' · ');
     el('submissionList').replaceChildren();el('count').textContent='';el('empty').textContent='';
     say('');if(submissions)renderSubmissions(submissions);else await refresh();
   }
@@ -144,7 +144,7 @@
   function bind(id,fn) {
     const b=el(id);b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){report(e);}finally{b.disabled=false;}};
   }
-  const basicFields=['activityName','country','supportAmount','email'];
+  const basicFields=['activityName','country','supportAmount'];
   function projectForm(rec=null) {
     revision++;editing=rec;clearReview();panels('createPanel');say('');
     const form=el('createForm');form.reset();

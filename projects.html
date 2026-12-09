@@ -23,10 +23,9 @@
     <section id="createPanel" class="card panel" hidden>
       <h2 id="formTitle">새 사업</h2>
       <form id="createForm" class="fields">
-        <label class="field">사업명<input name="activityName" required maxlength="100" placeholder="예: 청소년 국제교류 활동"></label>
+        <label class="field">사업명<input name="activityName" required maxlength="100"></label>
         <label class="field">활동 국가<input name="country" maxlength="50" placeholder="선택 입력"></label>
-        <label class="field">지급 지원금 (원)<input name="supportAmount" type="number" min="0" max="99999999999" step="1" inputmode="numeric" placeholder="참여자 1인 기준"></label>
-        <label class="field">담당자 이메일<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="선택 입력"></label>
+        <label class="field">지급 지원금 (원)<input name="supportAmount" type="number" min="0" max="99999999999" step="1" inputmode="numeric"></label>
         <div class="actions"><button type="button" id="cancelCreate" class="quiet">취소</button><button id="saveProject" class="primary" type="submit">사업 생성</button></div>
       </form>
     </section>
