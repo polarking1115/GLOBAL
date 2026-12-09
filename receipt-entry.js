@@ -65,7 +65,7 @@
       find("ocrText").textContent = "";
       progress.value = 0;
       progress.hidden = false;
-      find("scanStatus").textContent = "날짜·금액·지출내역을 읽고 있어요.";
+        find("scanStatus").textContent = "날짜·결제금액·가맹점·품목을 읽고 있어요.";
       try {
         const result = await ReceiptOCR.read(image, ratio => {
           if (!current.signal.aborted) progress.value = Math.round(100 * ratio);
@@ -83,10 +83,12 @@
         }
         find("ocrText").textContent = result.text || "";
         find("ocrDetails").hidden = !result.text;
-        const missing = Object.entries(fieldNames).filter(([k]) => !form.elements[k].value).map(([,v]) => v);
+        const missing = ['date','amount'].filter(k => !form.elements[k].value).map(k => fieldNames[k]);
+        if (!result.merchant) missing.push('가맹점');
+        if (!result.items?.length) missing.push('품목');
         find("scanStatus").textContent = missing.length
           ? "확인이 필요한 항목 · " + missing.join(", ")
-          : (filled.length ? "자동 입력 완료 · " + filled.join(", ") : "영수증과 대조하고 등록하세요.");
+          : (filled.length ? "자동 입력값을 영수증과 대조해 주세요." : "영수증과 대조하고 등록하세요.");
       } catch {
         if (!current.signal.aborted && !disposed) find("scanStatus").textContent = "글자를 읽지 못했어요. 영역이나 방향을 조정해 다시 읽을 수 있어요.";
       } finally {

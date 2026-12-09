@@ -121,7 +121,7 @@
     const short = Math.min(...lengths);
     if (short < 20 || Math.max(...lengths) / short > 14) return 0;
     const contrast = [];
-    let minSine = 1;
+    let minSine = 1, clippedSides = 0;
     const index = (x, y) => Math.round(y) * width + Math.round(x);
     for (let i = 0; i < 4; i++) {
       const a = quad[i], b = quad[(i + 1) % 4], c = quad[(i + 2) % 4];
@@ -136,7 +136,16 @@
         differences.push(paper[index(x + nx, y + ny)] - paper[index(x - nx, y - ny)]);
       }
       // Interior rectangles and large background components should not masquerade as the full sheet.
-      if (differences.length < 10) return 0;
+      if (differences.length < 10) {
+        // A partly framed receipt can meet a photo edge. Only one complete side may
+        // rely on the frame; the other three must show paper/background contrast.
+        const onFrame = (a.y < 2 && b.y < 2) || (a.x < 2 && b.x < 2) ||
+          (a.y > height - 3 && b.y > height - 3) || (a.x > width - 3 && b.x > width - 3);
+        if (!onFrame || clippedSides || lengths[i] > short * 1.3) return 0;
+        clippedSides++;
+        contrast.push(15);
+        continue;
+      }
       differences.sort((a, b) => a - b);
       contrast.push(differences[Math.floor(differences.length / 2)]);
     }
@@ -212,7 +221,8 @@
       for (let j=2; j<=28; j++) {
         const t=j/30, x=a.x+dx*t, y=a.y+dy*t;
         let peak=4, bestOffset=null;
-        for (let n=-6; n<=6; n+=0.5) {
+        const search = Math.min(24, Math.max(6, len*.055));
+        for (let n=-search; n<=search; n+=0.5) {
           const delta = brightness(x+nx*(n+2),y+ny*(n+2)) - brightness(x+nx*(n-2),y+ny*(n-2));
           if (delta>peak) {peak=delta;bestOffset=n;}
         }
@@ -226,8 +236,8 @@
           if(dt>.25) slopes.push((samples[k].offset-samples[j].offset)/dt);
         }
         const slope=median(slopes);
-        start=clamp(median(samples.map(p=>p.offset-slope*p.t)),-7,7);
-        end=clamp(start+slope,-7,7);
+        start=clamp(median(samples.map(p=>p.offset-slope*p.t)),-24,24);
+        end=clamp(start+slope,-24,24);
       }
       // Half a preview pixel outside the edge retains the printed sheet at small resolutions.
       return {p:{x:a.x+nx*(start-.5),y:a.y+ny*(start-.5)}, dx:dx+nx*(end-start), dy:dy+ny*(end-start)};
@@ -237,7 +247,7 @@
       if(Math.abs(den)<1e-4) return q;
       const t=((b.p.x-a.p.x)*b.dy-(b.p.y-a.p.y)*b.dx)/den;
       const p={x:a.p.x+t*a.dx,y:a.p.y+t*a.dy};
-      return distance(q,p)<=10 ? p : q;
+      return distance(q,p)<=28 ? p : q;
     });
     return refined.every((p,i)=>cross(p,refined[(i+1)%4],refined[(i+2)%4])>0) ? refined : quad;
   }
@@ -333,3 +343,6 @@
 
   window.ReceiptScan = Object.freeze({detect, crop});
 })();
+
+
+
