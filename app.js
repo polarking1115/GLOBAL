@@ -85,9 +85,18 @@
       throw new Error(body ? "접수 결과를 확인할 수 없어요. 같은 정산서에서 다시 제출하면 중복 접수를 방지합니다." : "사업 정보를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 열어 주세요.");
     }
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data || data.error)
-      throw new Error(data?.error || (response.status === 413 ? "영수증 사진의 전체 용량이 커서 제출할 수 없어요." : "참여 링크와 접속 상태를 확인해 주세요."));
+    if (!response.ok || !data || data.error) {
+      const error = new Error(data?.error || (response.status === 413 ? "영수증 사진의 전체 용량이 커서 제출할 수 없어요." : "참여 링크와 접속 상태를 확인해 주세요."));
+      if (response.status === 409 && data?.code === "PROJECT_CHANGED") error.code = data.code;
+      throw error;
+    }
     return data;
+  }
+  async function refreshProject() {
+    const result = await projectApi();
+    if (result.project?.id !== projectId || !result.project.activityName)
+      throw new Error("참여 링크의 사업 정보를 확인할 수 없어요.");
+    project = result.project;
   }
   async function connectProject() {
     const hasInvite = incomingFragment.has("invite");
@@ -103,10 +112,7 @@
     if (hasInvite) inviteToken = provided || "";
     if (!/^[!-~]{16,2048}$/.test(inviteToken))
       throw new Error("참여 권한을 확인할 수 없어요. 담당자가 공유한 원래 링크를 다시 열어 주세요.");
-    const result = await projectApi();
-    if (result.project?.id !== projectId || !result.project.activityName)
-      throw new Error("참여 링크의 사업 정보를 확인할 수 없어요.");
-    project = result.project;
+    await refreshProject();
     try { sessionStorage.setItem(storageKey, inviteToken); } catch {}
   }
   let meta = { ...defaults },
@@ -769,7 +775,7 @@
     if ($("systemShare")) $("systemShare").onclick = async () => {
       if (!email.reportValidity()) return;
       try {
-        await navigator.share({title: "모아정산 · 활동지원비 정산", url: urlField.value});
+        await navigator.share({title: "KYWA 참가자 정산 시스템", url: urlField.value});
       } catch (error) {
         if (error.name !== "AbortError") showToast("링크 복사를 이용해 주세요.");
       }
@@ -993,7 +999,19 @@
     const body = JSON.stringify({requestId:reserved.requestId, ...draft.payload, signature:reserved.signature});
     if (new Blob([body]).size > 16 * 1024 * 1024)
       throw new Error("정산서와 영수증의 합이 제출 한도(16MB)를 넘었어요. 큰 사진을 줄여 다시 등록해 주세요.");
-    const result = await projectApi("/submissions", body);
+    let result;
+    try {
+      result = await projectApi("/submissions", body);
+    } catch (error) {
+      if (error.code === "PROJECT_CHANGED") {
+        await submissionRecords(records => {
+          const index = records.findIndex(r => r.requestId === reserved.requestId && !r.id);
+          if (index !== -1) records.splice(index, 1);
+        });
+        draft.existing = null;
+      }
+      throw error;
+    }
     if (!result.id || !result.submittedAt)
       throw new Error("접수 확인을 받지 못했어요. 같은 정산서에서 다시 제출해 주세요.");
     reserved.id = result.id;
@@ -1177,6 +1195,7 @@
       if (kind === "submit" && submission.previous && !submission.existing &&
         !window.confirm("이 사업에 앞서 제출을 시도한 정산서가 있어요. 수정한 내용을 관리자 목록에 별도 정산서로 제출할까요?")) return;
       const buttons = [...content.querySelectorAll("button")];
+      let reviewChanges = false;
       buttons.forEach((b) => (b.disabled = true));
       busy = true;
       const status = $("exportStatus");
@@ -1234,7 +1253,16 @@
         if (kind !== "mail" || sent) dirty = false;
       } catch (err) {
         status.textContent = "";
-        if (kind === "mail" && cachedPdf) {
+        if (kind === "submit" && err.code === "PROJECT_CHANGED") {
+          try {
+            await refreshProject();
+            Object.assign(meta, projectMeta());
+            renderParticipantProject();
+            reviewChanges = true;
+          } catch {
+            fail("사업 정보가 변경됐어요. 페이지를 새로고침한 후 정산 정보를 다시 확인해 주세요.");
+          }
+        } else if (kind === "mail" && cachedPdf) {
           showComposer(err.message || "바로 발송하지 못했어요. 아래에서 메일 작성을 계속할 수 있어요.");
         } else {
           fail(err.message || "정산서를 처리하지 못했어요. 다시 시도해 주세요.");
@@ -1245,6 +1273,14 @@
         $("sendPdf").disabled = sent;
         if (kind === "submit") syncSubmission();
         else if (submitButton) submitButton.disabled = Boolean(submission.existing?.id);
+      }
+      if (reviewChanges) {
+        openSettings(true, snapshot);
+        const notice = document.createElement("p");
+        notice.className = "notice";
+        notice.setAttribute("role", "status");
+        notice.textContent = "담당자가 사업 정보를 변경했어요. 변경 내용을 확인한 뒤 다시 서명해 주세요.";
+        $("metaForm").prepend(notice);
       }
     }
     $("downloadPdf").onclick = () => act("pdf");
@@ -1289,6 +1325,24 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && !sheet.open && ready) loadSaved().catch(() => {});
   });
+  function renderParticipantProject() {
+    let info = $("participantProject");
+    if (!info) {
+      info = document.createElement("div");
+      info.id = "participantProject";
+      info.className = "info-box";
+      $("home").querySelector(".page-title").after(info);
+    }
+    const title = document.createElement("strong");
+    title.textContent = project.activityName;
+    const detail = document.createElement("p");
+    detail.textContent = [project.country,
+      project.supportAmount != null && project.supportAmount !== "" ? "지원금액 " + money(project.supportAmount) + "원" : "",
+      project.email ? "담당자 " + project.email : "",
+    ].filter(Boolean).join(" · ");
+    info.replaceChildren(title);
+    if (detail.textContent) info.append(detail);
+  }
   async function start() {
     if (projectMode) {
       const main = $("home"), top = document.querySelector(".topbar");
@@ -1308,19 +1362,7 @@
         state.textContent = error.message || "참여 링크를 확인할 수 없어요. 담당자가 공유한 원래 링크를 다시 열어 주세요.";
         return;
       }
-      const info = document.createElement("div");
-      info.id = "participantProject";
-      info.className = "info-box";
-      const title = document.createElement("strong");
-      title.textContent = project.activityName;
-      const detail = document.createElement("p");
-      detail.textContent = [project.country,
-        project.supportAmount != null && project.supportAmount !== "" ? "지원금액 " + money(project.supportAmount) + "원" : "",
-        project.email ? "담당자 " + project.email : "",
-      ].filter(Boolean).join(" · ");
-      info.append(title);
-      if (detail.textContent) info.append(detail);
-      main.querySelector(".page-title").after(info);
+      renderParticipantProject();
       $("shareBtn").hidden = true;
       if ($("managerEntry")) $("managerEntry").hidden = true;
       state.remove();

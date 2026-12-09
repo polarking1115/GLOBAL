@@ -119,6 +119,7 @@ main {
   font-weight: 850;
 }
 .brand-icon {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   width: 36px;
@@ -1047,6 +1048,12 @@ dialog[open] #toast {
   }
 }
 @media (max-width: 760px) {
+  .brand-name {
+    font-size: clamp(16px, 4.3vw, 21px);
+    line-height: 1.18;
+    letter-spacing: -.05em;
+    word-break: keep-all;
+  }
   .top-inner {
     height: 60px;
     padding: 0 20px;

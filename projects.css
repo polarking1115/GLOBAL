@@ -1,6 +1,12 @@
 .projects main { max-width: 800px; padding-bottom: 54px; }
 .projects .top-inner { max-width: 800px; justify-content: space-between; }
 .projects .top-inner > span { color: var(--muted); font-size: 14px; }
+.projects .top-inner .brand { min-width:0; font-size:clamp(16px,4vw,21px); }
+.projects .top-inner > span { white-space:nowrap; }
+.projects .project-settings { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
+.projects #deleteProject { margin-left:auto; color:#932d2d; padding:10px; min-height:44px; }
+.projects #deleteSummary { margin-top:14px; overflow-wrap:anywhere; font-weight:650; }
+.projects #deleteNotice:not(:empty) { margin-top:12px; color:#8a2828; font-size:14px; }
 .projects .panel { padding: clamp(18px,4vw,30px); margin: 14px 0; }
 .projects .panel-head,.projects .share-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
 .projects .share-actions { justify-content:flex-start; margin:18px 0 8px; }

@@ -9,7 +9,7 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 let databasePromise, activeUploads = 0;
 
 class RequestError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, code) { super(message); this.status = status; this.code = code; }
 }
 const invalid = message => new RequestError(400, message || '입력 내용을 확인해 주세요.');
 const forbidden = () => new RequestError(403, '이 요청에 사용할 수 있는 사업 링크를 확인해 주세요.');
@@ -27,29 +27,62 @@ const schema = [
   'CREATE TABLE IF NOT EXISTS moa_project_limits (bucket TEXT PRIMARY KEY, hour BIGINT NOT NULL, hits INTEGER NOT NULL)',
 ];
 
+async function transact(query, begin, lock, work) {
+  await query(begin);
+  try {
+    const result = await work(query, lock);
+    await query('COMMIT');
+    return result;
+  } catch (error) {
+    await query('ROLLBACK');
+    throw error;
+  }
+}
+
 async function openDatabase() {
-  let query, close;
+  let query, transaction, close;
   if (process.env.DATABASE_URL) {
     const { Pool } = await import('pg');
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 8000 });
     pool.on('error', () => {}); // Idle connections can disappear while a free service sleeps.
-    query = async (sql, params = []) => {
+    const rows = connection => async (sql, params = []) => {
       let index = 0;
-      return (await pool.query(sql.replace(/\?/g, () => '$' + ++index), params)).rows;
+      return (await connection.query(sql.replace(/\?/g, () => '$' + ++index), params)).rows;
+    };
+    query = rows(pool);
+    transaction = async work => {
+      const client = await pool.connect();
+      let broken;
+      try {
+        return await transact(rows(client), 'BEGIN', ' FOR UPDATE', work);
+      } catch (error) {
+        if (!(error instanceof RequestError)) broken=error;
+        throw error;
+      } finally { client.release(broken); }
     };
     close = () => pool.end();
   } else if (process.env.MOA_PROJECT_DB_FILE && !process.env.RENDER && process.env.NODE_ENV !== 'production') {
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(process.env.MOA_PROJECT_DB_FILE);
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;');
-    query = async (sql, params = []) => db.prepare(sql).all(...params);
+    const rows = (sql, params = []) => db.prepare(sql).all(...params);
+    // All requests share this local connection. Keep unrelated requests from
+    // executing inside another request's transaction between awaited statements.
+    let tail=Promise.resolve();
+    const enqueue = operation => {
+      const next=tail.then(operation);
+      tail=next.catch(()=>{});
+      return next;
+    };
+    query = (sql, params) => enqueue(()=>rows(sql,params));
+    transaction = work => enqueue(()=>transact(rows,'BEGIN IMMEDIATE','',work));
     close = () => db.close();
   } else {
     throw new Error('Database unavailable');
   }
   try {
     for (const sql of schema) await query(sql);
-    return query;
+    return {query,transaction};
   } catch (error) {
     await close();
     throw error;
@@ -86,6 +119,17 @@ function projectFields(body) {
 function publicProject(row) {
   return {id: row.id, activityName: row.activity_name, country: row.country,
     supportAmount: row.support_amount == null ? '' : Number(row.support_amount), email: row.email};
+}
+
+function fullProjectFields(body) {
+  if (!object(body) || !['activityName','country','supportAmount','email'].every(key=>Object.hasOwn(body,key)))
+    throw invalid('사업 기본정보를 확인해 주세요.');
+  const fields=projectFields(body);
+  return {...fields,supportAmount:fields.supportAmount ?? ''};
+}
+
+function sameProjectFields(a,b) {
+  return a.activityName===b.activityName && a.country===b.country && a.supportAmount===b.supportAmount && a.email===b.email;
 }
 
 function imageData(value, isSignature = false) {
@@ -177,38 +221,71 @@ function caller(req) {
   return forwarded || req.socket.remoteAddress || 'local';
 }
 
-async function authorize(query, req, id, role) {
+async function authorize(query, req, id, role, lock='') {
   const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || '');
   if (!match) throw forbidden();
   const digest = hash(match[1]);
   const condition = role === 'admin' ? 'admin_hash=?' : role === 'invite' ? 'invite_hash=?' : '(admin_hash=? OR invite_hash=?)';
   const args = role === 'either' ? [id,digest,digest] : [id,digest];
-  const [row] = await query(`SELECT id,activity_name,country,support_amount,email FROM moa_projects WHERE id=? AND ${condition}`, args);
+  const [row] = await query(`SELECT id,activity_name,country,support_amount,email FROM moa_projects WHERE id=? AND ${condition}${lock}`, args);
   if (!row) throw forbidden();
   return publicProject(row);
 }
 
-async function submit(query, req, project) {
+async function submit(database, req, project) {
   if (activeUploads >= 3) throw new RequestError(503, '다른 제출을 처리 중이에요. 잠시 후 다시 시도해 주세요.');
   activeUploads++;
   try {
-    const body = await readBody(req, bodyLimit), data = submissionData(body, project);
+    const body = await readBody(req, bodyLimit);
+    const signedFields = fullProjectFields(body.meta);
+    const data = submissionData(body, signedFields);
     const payload = JSON.stringify(data), digest = hash(payload);
     const args = [project.id, body.requestId];
     const previousSql = 'SELECT id,submitted_at,payload_hash FROM moa_submissions WHERE project_id=? AND request_id=?';
-    let [row] = await query(previousSql, args);
-    if (!row) {
-      await checkLimit(query, 'submit/'+project.id+'/'+caller(req), 60);
-      const total = data.entries.reduce((sum, item) => sum + item.amount, 0);
-      [row] = await query(`INSERT INTO moa_submissions
+    return await database.transaction(async (query,lock) => {
+      // Serialize the signed snapshot with edits and deletion of this project.
+      const current = await authorize(query,req,project.id,'invite',lock);
+      let [row] = await query(previousSql,args);
+      if (row) {
+        if (row.payload_hash !== digest) throw new RequestError(409, '이 제출 번호로 다른 내용이 이미 접수됐어요.');
+      } else {
+        if (!sameProjectFields(current,signedFields)) throw new RequestError(409,'사업 정보가 변경됐어요. 바뀐 내용을 확인한 뒤 다시 서명해 주세요.','PROJECT_CHANGED');
+        await checkLimit(query, 'submit/'+project.id+'/'+caller(req), 60);
+        const total = data.entries.reduce((sum, item) => sum + item.amount, 0);
+        [row] = await query(`INSERT INTO moa_submissions
         (id,project_id,request_id,submitted_at,author,total,entry_count,payload_hash,payload)
-        VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id,request_id) DO NOTHING RETURNING id,submitted_at,payload_hash`,
-        [randomUUID(), ...args, new Date().toISOString(), data.meta.author, total, data.entries.length, digest, payload]);
-      if (!row) [row] = await query(previousSql,args);
-    }
-    if (row.payload_hash !== digest) throw new RequestError(409, '이 제출 번호로 다른 내용이 이미 접수됐어요.');
-    return {id:row.id, submittedAt:row.submitted_at};
+        VALUES(?,?,?,?,?,?,?,?,?) RETURNING id,submitted_at`,
+          [randomUUID(), ...args, new Date().toISOString(), data.meta.author, total, data.entries.length, digest, payload]);
+      }
+      return {id:row.id, submittedAt:row.submitted_at};
+    });
   } finally { activeUploads--; }
+}
+
+async function changeProject(db,req,id) {
+  await authorize(db.query,req,id,'admin');
+  const body=await readBody(req,4096);
+  if (req.method==='PATCH') {
+    const previous=fullProjectFields(body.previous), next=fullProjectFields(body);
+    return db.transaction(async (query,lock)=>{
+      const current=await authorize(query,req,id,'admin',lock);
+      if (!sameProjectFields(previous,current)) throw new RequestError(409,'사업 정보가 변경됐어요. 최신 정보를 확인한 뒤 다시 저장해 주세요.');
+      const [updated]=await query(`UPDATE moa_projects SET activity_name=?,country=?,support_amount=?,email=? WHERE id=?
+        RETURNING id,activity_name,country,support_amount,email`,
+        [next.activityName,next.country,next.supportAmount==='' ? null : next.supportAmount,next.email,id]);
+      return {project:publicProject(updated)};
+    });
+  }
+  const {submissionCount}=body;
+  if (!Number.isSafeInteger(submissionCount) || submissionCount<0) throw invalid('삭제할 정산서 건수를 확인해 주세요.');
+  return db.transaction(async (query,lock)=>{
+    await authorize(query,req,id,'admin',lock);
+    const [row]=await query('SELECT COUNT(*) AS count FROM moa_submissions WHERE project_id=?',[id]);
+    if (Number(row.count)!==submissionCount) throw new RequestError(409,'제출된 정산서 건수가 변경됐어요. 최신 목록을 확인하고 다시 삭제해 주세요.');
+    await query('DELETE FROM moa_submissions WHERE project_id=?',[id]);
+    await query('DELETE FROM moa_projects WHERE id=?',[id]);
+    return {id,deleted:true};
+  });
 }
 
 const missing = () => new RequestError(404, '제출 내역을 찾을 수 없어요.');
@@ -224,7 +301,8 @@ async function route(req) {
     try { origin = new URL(req.headers.origin); } catch { throw forbidden(); }
     if (origin.host !== expectedHost && origin.origin !== process.env.RENDER_EXTERNAL_URL) throw forbidden();
   }
-  const query = await database();
+  const db = await database();
+  const {query} = db;
   if (!id) {
     if (parts.length > 1 || req.method !== 'POST') throw wrongMethod();
     const data = projectFields(await readBody(req, 4096));
@@ -235,10 +313,11 @@ async function route(req) {
     return {projectId, adminToken, inviteToken};
   }
   if (!submissions) {
+    if (req.method==='PATCH' || req.method==='DELETE') return changeProject(db,req,id);
     if (req.method !== 'GET') throw wrongMethod();
     return {project:await authorize(query,req,id,'either')};
   }
-  if (!sid && req.method === 'POST') return submit(query,req,await authorize(query,req,id,'invite'));
+  if (!sid && req.method === 'POST') return submit(db,req,await authorize(query,req,id,'invite'));
   await authorize(query,req,id,'admin');
   if (!sid && req.method === 'GET') {
     const rows = await query('SELECT id,author,total,entry_count,submitted_at,reviewed FROM moa_submissions WHERE project_id=? ORDER BY submitted_at DESC,id DESC',[id]);
@@ -266,6 +345,7 @@ export async function handleProjects(req, res) {
   catch (error) {
     status = error instanceof RequestError ? error.status : 503;
     data = {error:error instanceof RequestError ? error.message : '사업 저장소에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'};
+    if (error instanceof RequestError && error.code) data.code=error.code;
     req.resume();
   }
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store',
