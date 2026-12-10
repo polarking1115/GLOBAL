@@ -37,7 +37,7 @@
           <p>사업별 참여 링크와 제출된 정산서를 관리하세요.</p>
           <button type="button" id="newProject" class="primary"><svg class="pict" aria-hidden="true"><use href="#i-plus"/></svg>사업 만들기</button>
         </div>
-        <img class="project-art" src="kywa-manager.webp" alt="" decoding="async">
+        <img class="project-art" src="kywa-participant.webp" width="718" height="528" alt="" fetchpriority="high">
       </div>
       <div class="card panel directory-card">
         <div class="panel-head"><h2>내 사업 <span id="projectCount" class="count">0개</span></h2></div>
@@ -50,7 +50,10 @@
       </div>
     </section>
     <section id="createPanel" class="card panel" hidden>
-      <h1 id="formTitle">새 사업</h1>
+      <div class="workspace-heading">
+        <h1 id="formTitle">새 사업</h1>
+        <img src="kywa-participant.webp" width="718" height="528" alt="">
+      </div>
       <form id="createForm" class="fields">
         <label class="field">사업명<input name="activityName" required maxlength="100"></label>
         <label class="field">활동 국가<input name="country" maxlength="50" placeholder="선택 입력"></label>
@@ -59,9 +62,14 @@
       </form>
     </section>
     <section id="projectPanel" class="card panel" hidden>
-      <button type="button" class="text-button back-list" id="backList"><svg class="pict" aria-hidden="true"><use href="#i-back"/></svg>내 사업 목록</button>
-      <h1 id="projectTitle"></h1>
-      <p id="details" class="hint"></p>
+      <div class="workspace-heading">
+        <div>
+          <button type="button" class="text-button back-list" id="backList"><svg class="pict" aria-hidden="true"><use href="#i-back"/></svg>내 사업 목록</button>
+          <h1 id="projectTitle"></h1>
+          <p id="details" class="hint"></p>
+        </div>
+        <img src="kywa-participant.webp" width="718" height="528" alt="">
+      </div>
       <div class="share-actions"><button type="button" id="inviteCopy" class="primary"><svg class="pict" aria-hidden="true"><use href="#i-link"/></svg>참여자 제출 링크 복사</button><button type="button" id="adminCopy" class="quiet"><svg class="pict" aria-hidden="true"><use href="#i-lock"/></svg>내 관리 링크 복사</button></div>
       <p class="hint private-link-hint">관리 링크로 계좌정보와 서명을 열람할 수 있습니다. 본인만 보관하세요.</p>
       <label id="manualCopy" class="field" hidden>선택된 링크를 복사하세요<input readonly></label>
@@ -72,7 +80,10 @@
       <p id="empty" class="hint"></p><div id="submissionList" class="rows"></div>
     </section>
     <section id="reviewPanel" class="card panel" hidden aria-labelledby="reviewTitle">
-      <div class="panel-head"><h2 id="reviewTitle" tabindex="-1">정산서 검토</h2><button id="closeReview" type="button" class="text-button">닫기</button></div>
+      <div class="workspace-heading review-heading">
+        <div><h2 id="reviewTitle" tabindex="-1">정산서 검토</h2><button id="closeReview" type="button" class="text-button">닫기</button></div>
+        <img src="kywa-participant.webp" width="718" height="528" alt="">
+      </div>
       <dl id="reviewMeta" class="facts"></dl><div id="reviewRows"></div>
       <div id="signed"><h3>정산자 서명</h3><img id="signaturePreview" alt="제출된 정산자 서명"></div>
       <div class="share-actions"><button id="pdf" type="button" class="primary"><svg class="pict" aria-hidden="true"><use href="#i-down"/></svg>PDF 다운로드</button><button id="hwpx" type="button" class="secondary"><svg class="pict" aria-hidden="true"><use href="#i-down"/></svg>한글 원본 다운로드</button><button id="review" type="button" class="quiet"></button></div>

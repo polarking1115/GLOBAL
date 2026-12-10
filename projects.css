@@ -93,8 +93,9 @@
   pointer-events: none;
 }
 .projects .panel {
+  --panel-padding: clamp(21px, 3vw, 34px);
   margin: 0 0 18px;
-  padding: clamp(21px, 3vw, 34px);
+  padding: var(--panel-padding);
   border: 1px solid var(--project-line);
   border-radius: 21px;
   background: white;
@@ -111,6 +112,37 @@
 .projects .panel h1, .projects .panel h2 { color: var(--project-ink); letter-spacing: -.055em; overflow-wrap: anywhere; }
 .projects .panel h1 { font-size: clamp(26px, 3.5vw, 40px); line-height: 1.26; }
 .projects .panel h2 { display: flex; align-items: center; gap: 9px; font-size: clamp(20px, 2.4vw, 27px); }
+.projects .workspace-heading {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(68px, 12vw, 124px);
+  align-items: center;
+  gap: 14px;
+  overflow: hidden;
+  isolation: isolate;
+  margin: calc(0px - var(--panel-padding)) calc(0px - var(--panel-padding)) 0;
+  padding: 16px var(--panel-padding);
+  border-radius: inherit;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  background: var(--project-banner);
+  color: white;
+}
+.projects .workspace-heading::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: calc(clamp(68px, 12vw, 124px) + var(--panel-padding) + 8px);
+  border-radius: 55% 0 0 0;
+  background: #fafaf5;
+  box-shadow: -4px 0 #13b5ea;
+}
+.projects .workspace-heading > :first-child { min-width: 0; }
+.projects .workspace-heading img { width: 100%; height: auto; display: block; }
+.projects .workspace-heading :is(h1,h2,.text-button,.hint) { color: inherit; }
+.projects .workspace-heading .text-button { justify-content: flex-start; }
+.projects .review-heading .text-button { padding-inline: 0; }
 .projects .panel .count {
   display: inline-flex;
   align-items: center;
@@ -214,7 +246,7 @@
   .projects .hero-copy p { max-width: 14em; font-size: 14px; }
   .projects .project-hero::before { width: 48%; box-shadow: -5px 0 #13b5ea; }
   .projects .project-art { right: 2%; width: 38%; height: 78%; bottom: 10%; }
-  .projects .panel { padding: 20px 17px; border-radius: 18px; }
+  .projects .panel { --panel-padding: 17px; padding: var(--panel-padding); border-radius: 18px; }
   .projects .empty-state { flex-direction: column; gap: 12px; text-align: center; padding: 26px 14px; }
   .projects .empty-folder { width: 46px; height: 44px; }
   .projects .empty-folder svg { width: 24px; height: 24px; }
