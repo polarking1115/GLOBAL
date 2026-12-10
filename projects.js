@@ -21,11 +21,11 @@
     records=next;
     try {localStorage.setItem(vault,JSON.stringify(records));} catch { say('이 브라우저에서 링크를 저장할 수 없습니다. 내 관리 링크를 따로 보관하세요.',true); }
   }
-  function remember(rec,name) {
+  function remember(rec,{activityName,country}) {
     const {projectId,adminToken,inviteToken}=rec;
     const current=readDirectory(), old=current.find(r=>r.projectId===projectId);
-    if (old?.adminToken===adminToken && old.inviteToken===inviteToken && old.activityName===name) {records=current;return;}
-    storeDirectory([{projectId,adminToken,inviteToken,activityName:name},...current.filter(r=>r.projectId!==projectId)]);
+    if (old?.adminToken===adminToken && old.inviteToken===inviteToken && old.activityName===activityName && old.country===country) {records=current;return;}
+    storeDirectory([{projectId,adminToken,inviteToken,activityName,country},...current.filter(r=>r.projectId!==projectId)]);
   }
   function forget(rec) {
     storeDirectory(readDirectory().filter(r=>r.projectId!==rec.projectId || r.adminToken!==rec.adminToken));
@@ -39,13 +39,15 @@
     return json;
   }
   const report=e=>say(e?.message || '요청을 처리하지 못했습니다.',true);
+  function setRowText(button,title,subtitle) {
+    button.querySelector('strong').textContent=title;
+    const sub=button.querySelector('small');
+    sub.textContent=subtitle;
+    sub.hidden=!subtitle;
+  }
   function row(container,title,action,subtitle='',reviewed) {
     const button=el('directoryRow').content.firstElementChild.cloneNode(true);
-    button.querySelector('strong').textContent=title;
-    if(subtitle) {
-      const sub=button.querySelector('small');
-      sub.hidden=false;sub.textContent=subtitle;
-    }
+    setRowText(button,title,subtitle);
     if(typeof reviewed==='boolean') {
       const state=button.querySelector('.row-state');
       state.hidden=false;state.textContent=reviewed?'검토 완료':'검토 대기';
@@ -53,6 +55,7 @@
       button.querySelector('use').setAttribute('href','#i-receipt');
     }
     button.onclick=()=>Promise.resolve(action()).catch(report); container.append(button);
+    return button;
   }
   function panels(...shown) {
     for(const id of ['directory','createPanel','projectPanel','submissionsPanel','reviewPanel']) el(id).hidden=!shown.includes(id);
@@ -67,7 +70,33 @@
     el('projectCount').textContent=records.length+'개';
     el('directoryHint').textContent=records.length?'이 브라우저에 저장된 사업입니다.':'';
     el('directoryEmpty').hidden=records.length>0;
-    for (const r of records) row(list,r.activityName||'사업 열기',()=>openProject(r));
+    const items=records.map(rec=>({
+      rec, button:row(list,rec.activityName||'사업 열기',()=>openProject(rec),countryLine(rec))
+    }));
+    refreshDirectoryCountries(items,revision);
+  }
+  const countryLine=project=>project.country ? '활동 국가 · '+project.country : '';
+  async function refreshDirectoryCountries(items,view) {
+    const updates=new Map();
+    for(const {rec,button} of items) {
+      if(revision!==view)return;
+      let project;
+      try {({project}=await api(rec));} catch {continue;}
+      if(revision!==view)return;
+      if(project?.id!==rec.projectId || typeof project.country!=='string')continue;
+      setRowText(button,project.activityName,countryLine(project));
+      if(rec.country!==project.country || rec.activityName!==project.activityName)
+        updates.set(rec.projectId,{rec,project});
+    }
+    if(!updates.size || view!==revision)return;
+    const current=readDirectory();
+    const next=current.map(record=>{
+      const change=updates.get(record.projectId);
+      if(!change || record.adminToken!==change.rec.adminToken ||
+        record.activityName!==change.rec.activityName || record.country!==change.rec.country)return record;
+      return {...record,activityName:change.project.activityName,country:change.project.country};
+    });
+    if(next.some((record,i)=>record!==current[i]))storeDirectory(next);
   }
   function lostAccess(rec,error) {
     if(error.status!==403 && error.status!==404) return false;
@@ -107,7 +136,7 @@
   }
   async function displayProject(rec,project,submissions) {
     editing=null;
-    remember(rec,project.activityName);active={...rec,...project};
+    remember(rec,project);active={...rec,...project};
     history.replaceState(null,'','projects.html?project='+rec.projectId);
     panels('projectPanel','submissionsPanel');el('projectTitle').textContent=project.activityName;
     el('details').textContent=[project.country,project.supportAmount!==''?'지원금 '+amount(project.supportAmount):''].filter(Boolean).join(' · ');
@@ -242,13 +271,13 @@
         await displayProject(rec,project);if(active?.projectId===rec.projectId)say('사업 정보를 수정했습니다.');return;
       }
       const record=await api(null,'','POST',payload);if(!valid(record))throw Error('사업 관리 정보를 받을 수 없습니다.');
-      remember(record,payload.activityName);form.reset();await openProject(record);if(active?.projectId===record.projectId)say('사업을 만들었습니다. 참여자 제출 링크를 공유하세요.');
+      remember(record,payload);form.reset();await openProject(record);if(active?.projectId===record.projectId)say('사업을 만들었습니다. 참여자 제출 링크를 공유하세요.');
     }catch(error){
       if(rec && (editing!==rec || lostAccess(rec,error)))return;
       if(rec && error.status===409){
         try{
           const {project}=await api(rec);if(editing!==rec)return;
-          active={...rec,...project};remember(active,project.activityName);projectForm(active);
+          active={...rec,...project};remember(active,project);projectForm(active);
           say('다른 곳에서 사업 정보가 변경되었습니다. 최신 정보를 확인하고 다시 수정해 주세요.',true);
         }catch(reloadError){if(!lostAccess(rec,reloadError))report(reloadError);}
       }else report(error);
