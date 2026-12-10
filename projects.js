@@ -39,9 +39,19 @@
     return json;
   }
   const report=e=>say(e?.message || '요청을 처리하지 못했습니다.',true);
-  function row(container,title,subtitle,action) {
-    const button=document.createElement('button'), name=document.createElement('strong'), sub=document.createElement('small');
-    button.type='button'; name.textContent=title; sub.textContent=subtitle; button.append(name,sub);
+  function row(container,title,action,subtitle='',reviewed) {
+    const button=el('directoryRow').content.firstElementChild.cloneNode(true);
+    button.querySelector('strong').textContent=title;
+    if(subtitle) {
+      const sub=button.querySelector('small');
+      sub.hidden=false;sub.textContent=subtitle;
+    }
+    if(typeof reviewed==='boolean') {
+      const state=button.querySelector('.row-state');
+      state.hidden=false;state.textContent=reviewed?'검토 완료':'검토 대기';
+      state.classList.toggle('reviewed',reviewed);
+      button.querySelector('use').setAttribute('href','#i-receipt');
+    }
     button.onclick=()=>Promise.resolve(action()).catch(report); container.append(button);
   }
   function panels(...shown) {
@@ -54,8 +64,10 @@
     el('manualCopy').firstElementChild.value='';el('submissionList').replaceChildren();
     history.replaceState(null,'','projects.html');
     const list=el('projectList');list.replaceChildren();
-    el('directoryHint').textContent=records.length?'이 브라우저에 저장된 사업입니다.':'사업을 만들면 참여자에게 보낼 제출 링크가 생깁니다.';
-    for (const r of records) row(list,r.activityName||'사업 열기','제출된 정산서 확인',()=>openProject(r));
+    el('projectCount').textContent=records.length+'개';
+    el('directoryHint').textContent=records.length?'이 브라우저에 저장된 사업입니다.':'';
+    el('directoryEmpty').hidden=records.length>0;
+    for (const r of records) row(list,r.activityName||'사업 열기',()=>openProject(r));
   }
   function lostAccess(rec,error) {
     if(error.status!==403 && error.status!==404) return false;
@@ -113,7 +125,8 @@
   function renderSubmissions(submissions) {
     el('count').textContent=submissions.length+'건';el('empty').textContent=submissions.length?'':'아직 제출된 정산서가 없습니다.';
     const list=el('submissionList');list.replaceChildren();
-    for(const s of submissions) row(list,s.author+' · '+amount(s.total),[s.reviewed?'검토 완료':'검토 대기','영수증 '+s.count+'건',new Date(s.submittedAt).toLocaleString('ko-KR')].join(' · '),()=>showSubmission(s.id));
+    for(const s of submissions) row(list,s.author+' · '+amount(s.total),()=>showSubmission(s.id),
+      ['영수증 '+s.count+'건',new Date(s.submittedAt).toLocaleString('ko-KR')].join(' · '),s.reviewed);
   }
   async function showSubmission(id) {
     const rec=active, action=++revision;clearReview();say('정산서를 불러오는 중입니다.');

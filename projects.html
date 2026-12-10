@@ -12,16 +12,45 @@
   <script defer src="projects.js"></script>
 </head>
 <body class="projects">
-  <header class="topbar"><div class="top-inner"><a class="brand" href="projects.html">KYWA 참가자 정산 시스템</a><span>담당자용</span></div></header>
+  <svg class="project-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="m5 3 2 1.5L9 3l3 1.5L15 3l2 1.5L19 3v18l-2-1.5-2 1.5-3-1.5L9 21l-2-1.5L5 21z"/><path d="M8.5 8h7m-7 4h7m-7 4h4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 8V6a2 2 0 0 1 2-2h5l2 3h6a2 2 0 0 1 2 2v1"/><path d="M3 9h17a1 1 0 0 1 1 1.1l-1.2 8a2 2 0 0 1-2 1.8H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4M8 11l-2 2a3.5 3.5 0 0 0 5 5l3-3m-4-6 3-3a3.5 3.5 0 0 1 5 5l-2 2"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3"/><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M12 14v3"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0 0 5m0-11v6h-6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m13 6-6 6 6 6M7 12h13"/></symbol>
+  </svg>
+  <header class="topbar">
+    <div class="top-inner">
+      <a class="brand" href="projects.html" aria-label="KYWA 참가자 정산 시스템 홈"><img class="brand-logo" src="kywa-logo.webp" alt="KYWA"><span class="brand-name">참가자 정산 시스템</span></a>
+      <span class="role-label">담당자용</span>
+    </div>
+  </header>
   <main>
-    <div class="page-title"><div class="title-line"><span class="title-accent"></span><h1>사업 관리</h1></div></div>
     <p id="status" role="status" aria-live="polite"></p>
-    <section id="directory" class="card panel">
-      <div class="panel-head"><h2>내 사업</h2><button type="button" id="newProject" class="primary">사업 만들기</button></div>
-      <p id="directoryHint" class="hint"></p><div id="projectList" class="rows"></div>
+    <section id="directory" aria-labelledby="directoryTitle">
+      <div class="project-hero">
+        <div class="hero-copy">
+          <h1 id="directoryTitle">사업 관리</h1>
+          <p>사업별 참여 링크와 제출된 정산서를 관리하세요.</p>
+          <button type="button" id="newProject" class="primary"><svg class="pict" aria-hidden="true"><use href="#i-plus"/></svg>사업 만들기</button>
+        </div>
+        <img class="project-art" src="kywa-manager.webp" alt="" decoding="async">
+      </div>
+      <div class="card panel directory-card">
+        <div class="panel-head"><h2>내 사업 <span id="projectCount" class="count">0개</span></h2></div>
+        <p id="directoryHint" class="hint"></p>
+        <div id="directoryEmpty" class="empty-state" hidden>
+          <span class="empty-folder" aria-hidden="true"><svg><use href="#i-folder"/></svg></span>
+          <div><strong>아직 등록된 사업이 없습니다.</strong><p>사업을 만들면 참여자에게 보낼 제출 링크가 생깁니다.</p></div>
+        </div>
+        <div id="projectList" class="rows"></div>
+      </div>
     </section>
     <section id="createPanel" class="card panel" hidden>
-      <h2 id="formTitle">새 사업</h2>
+      <h1 id="formTitle">새 사업</h1>
       <form id="createForm" class="fields">
         <label class="field">사업명<input name="activityName" required maxlength="100"></label>
         <label class="field">활동 국가<input name="country" maxlength="50" placeholder="선택 입력"></label>
@@ -30,24 +59,33 @@
       </form>
     </section>
     <section id="projectPanel" class="card panel" hidden>
-      <div class="panel-head"><h2 id="projectTitle"></h2><button type="button" class="text-button" id="backList">내 사업 목록</button></div>
+      <button type="button" class="text-button back-list" id="backList"><svg class="pict" aria-hidden="true"><use href="#i-back"/></svg>내 사업 목록</button>
+      <h1 id="projectTitle"></h1>
       <p id="details" class="hint"></p>
-      <div class="share-actions"><button type="button" id="inviteCopy" class="primary">참여자 제출 링크 복사</button><button type="button" id="adminCopy" class="quiet">내 관리 링크 복사</button></div>
-      <p class="hint">관리 링크로 계좌정보와 서명을 열람할 수 있습니다. 본인만 보관하세요.</p>
+      <div class="share-actions"><button type="button" id="inviteCopy" class="primary"><svg class="pict" aria-hidden="true"><use href="#i-link"/></svg>참여자 제출 링크 복사</button><button type="button" id="adminCopy" class="quiet"><svg class="pict" aria-hidden="true"><use href="#i-lock"/></svg>내 관리 링크 복사</button></div>
+      <p class="hint private-link-hint">관리 링크로 계좌정보와 서명을 열람할 수 있습니다. 본인만 보관하세요.</p>
       <label id="manualCopy" class="field" hidden>선택된 링크를 복사하세요<input readonly></label>
       <div class="project-settings"><button id="editProject" type="button" class="quiet">사업 정보 수정</button><button id="deleteProject" type="button">사업 삭제</button></div>
     </section>
     <section id="submissionsPanel" class="card panel" hidden>
-      <div class="panel-head"><h2>제출된 정산서 <span id="count" class="count"></span></h2><button id="refresh" type="button" class="text-button">새로고침</button></div>
+      <div class="panel-head"><h2>제출된 정산서 <span id="count" class="count"></span></h2><button id="refresh" type="button" class="text-button"><svg class="pict" aria-hidden="true"><use href="#i-refresh"/></svg>새로고침</button></div>
       <p id="empty" class="hint"></p><div id="submissionList" class="rows"></div>
     </section>
     <section id="reviewPanel" class="card panel" hidden aria-labelledby="reviewTitle">
       <div class="panel-head"><h2 id="reviewTitle" tabindex="-1">정산서 검토</h2><button id="closeReview" type="button" class="text-button">닫기</button></div>
       <dl id="reviewMeta" class="facts"></dl><div id="reviewRows"></div>
       <div id="signed"><h3>정산자 서명</h3><img id="signaturePreview" alt="제출된 정산자 서명"></div>
-      <div class="share-actions"><button id="pdf" type="button" class="primary">PDF 다운로드</button><button id="hwpx" type="button" class="secondary">한글 원본 다운로드</button><button id="review" type="button" class="quiet"></button></div>
+      <div class="share-actions"><button id="pdf" type="button" class="primary"><svg class="pict" aria-hidden="true"><use href="#i-down"/></svg>PDF 다운로드</button><button id="hwpx" type="button" class="secondary"><svg class="pict" aria-hidden="true"><use href="#i-down"/></svg>한글 원본 다운로드</button><button id="review" type="button" class="quiet"></button></div>
     </section>
   </main>
+  <template id="directoryRow">
+    <button type="button" class="record-row">
+      <span class="row-icon" aria-hidden="true"><svg><use href="#i-folder"/></svg></span>
+      <span class="row-info"><strong></strong><small hidden></small></span>
+      <span class="row-state" hidden></span>
+      <span class="row-chevron" aria-hidden="true"></span>
+    </button>
+  </template>
   <dialog id="deleteDialog" aria-labelledby="deleteTitle" aria-describedby="deleteSummary deleteWarning">
     <div class="dialog-shell">
       <h2 id="deleteTitle">사업을 삭제할까요?</h2>

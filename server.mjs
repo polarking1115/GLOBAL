@@ -8,7 +8,7 @@ const port = Number(process.env.PORT || 10000);
 const assets = new Map([
   ['/', 'index.html'],
   ...['index.html', 'app.js', 'style.css', 'export.js', 'pdf.js', 'ocr.js', 'scan.js', 'receipt-entry.js', 'receipt-photo.js', 'hero.webp',
-    'projects.html','projects.css','projects.js'].map(file => ['/' + file, file]),
+    'projects.html','projects.css','projects.js','kywa-logo.webp','kywa-manager.webp','kywa-participant.webp'].map(file => ['/' + file, file]),
 ]);
 const ocrAssets = [
   'eng.traineddata', 'kor.traineddata', 'LICENCE-models.txt',

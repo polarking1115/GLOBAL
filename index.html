@@ -6,11 +6,11 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#f6f7fb" />
+    <meta name="theme-color" content="#ffffff" />
     <title>KYWA 참가자 정산 시스템 · 활동지원비 정산</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%234356df'/%3E%3Cpath d='M11 8l3 2 3-2 3 2 3-2 3 2 3-2v24l-3-2-3 2-3-2-3 2-3-2-3 2z' fill='white'/%3E%3Cpath d='M15 15h10m-10 5h10m-10 5h6' stroke='%234356df' stroke-width='2'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%23005daa'/%3E%3Cpath d='M11 8l3 2 3-2 3 2 3-2 3 2 3-2v24l-3-2-3 2-3-2-3 2-3-2-3 2z' fill='white'/%3E%3Cpath d='M15 15h10m-10 5h10m-10 5h6' stroke='%23005daa' stroke-width='2'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="style.css" />
     <script defer src="scan.js"></script>
@@ -21,11 +21,11 @@
     <script defer src="pdf.js"></script>
     <script defer src="app.js"></script>
   </head>
-  <body>
+  <body class="participant">
     <header class="topbar">
       <div class="top-inner">
         <a class="brand" href="#home" aria-label="KYWA 참가자 정산 시스템 홈"
-          ><span class="brand-icon" data-icon="brand"></span><span class="brand-name">KYWA 참가자 정산 시스템</span></a
+          ><img class="brand-logo" src="kywa-logo.webp" alt="KYWA" width="632" height="162" /><span class="brand-name">참가자 정산 시스템</span></a
         >
         <div class="top-actions">
           <button
@@ -56,50 +56,27 @@
       </div>
     </header>
     <main id="home">
-      <div class="page-title">
-        <div class="title-line">
-          <span class="title-accent"></span>
-          <h1>활동지원비 정산</h1>
-        </div>
-        <span class="today"
-          ><i data-icon="calendar"></i><span id="today"></span
-        ></span>
-      </div>
       <div id="storageNotice" class="notice" role="status" hidden></div>
-      <a id="managerEntry" class="manager-entry" href="projects.html"><span><strong>담당자 사업 관리</strong><small>사업을 만들고 제출된 정산서를 검토하세요.</small></span><span aria-hidden="true">›</span></a>
-      <div class="overview">
-        <section class="balance" aria-labelledby="balanceLabel">
-          <div class="hero-orbit" aria-hidden="true"></div>
-          <div class="balance-main">
-            <div id="balanceLabel" class="balance-label">
-              <i data-icon="wallet"></i>총 지출금액
-            </div>
-            <div class="total">
-              <strong id="totalAmount">0</strong><span>원</span>
-            </div>
-            <div class="receipt-count">
-              <i data-icon="receipt"></i
-              ><span>영수증 <b id="receiptCount">0</b>건</span>
+      <section class="balance" aria-labelledby="dashboardTitle">
+        <div class="wallet-face">
+          <div class="wallet-content">
+            <div class="page-title"><h1 id="dashboardTitle">활동지원비 정산</h1></div>
+            <div class="wallet-amount">
+              <span id="balanceLabel">총 지출금액</span>
+              <div class="total"><strong id="totalAmount">0</strong><span>원</span></div>
             </div>
           </div>
-          <img
-            class="hero-art"
-            src="hero.webp"
-            alt=""
-            width="550"
-            height="503"
-          />
-          <div class="breakdown">
-            <div>
-              <span><b class="dot pre"></b>사전 지출</span
-              ><strong id="preSum">0원</strong>
-            </div>
-            <div>
-              <span><b class="dot post"></b>사후 지출</span
-              ><strong id="postSum">0원</strong>
-            </div>
+          <div class="mascot-stage" aria-hidden="true">
+            <img class="hero-art" src="kywa-participant.webp" alt="" fetchpriority="high" />
           </div>
-        </section>
+        </div>
+        <div class="breakdown">
+          <div><span><b class="dot pre"></b>사전 지출</span><strong id="preSum">0원</strong></div>
+          <div><span><b class="dot post"></b>사후 지출</span><strong id="postSum">0원</strong></div>
+          <div><span>영수증</span><strong><b id="receiptCount">0</b>건</strong></div>
+        </div>
+      </section>
+      <div class="work-area">
         <section class="upload card" aria-labelledby="uploadHeading">
           <h2 id="uploadHeading">영수증 등록</h2>
           <p class="section-copy">사진에서 영수증을 찾아 지출 내역을 읽어요.</p>
@@ -122,7 +99,6 @@
           />
           <input type="file" accept="image/*" id="albumFile" hidden />
         </section>
-      </div>
       <section class="ledger card" aria-labelledby="ledgerTitle">
         <div class="ledger-head">
           <div class="heading-count">
@@ -151,9 +127,14 @@
           <i data-icon="filepen"></i>정산서 작성<i data-icon="chevron"></i>
         </button>
       </section>
+      </div>
+      <div class="dashboard-foot">
+      <a id="managerEntry" class="manager-entry" href="projects.html">담당자 사업 관리<i data-icon="chevron"></i></a>
       <div class="storage-foot">
         <i data-icon="device"></i
         ><span id="saveLabel">이 기기에 자동 저장</span>
+      </div>
+      <span class="today"><i data-icon="calendar"></i><span id="today"></span></span>
       </div>
     </main>
     <dialog id="sheet" aria-labelledby="dialogTitle">
