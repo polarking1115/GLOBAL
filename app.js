@@ -695,7 +695,7 @@
     };
     if ($("systemShare")) $("systemShare").onclick = async () => {
       try {
-        await navigator.share({title: "KYWA 참가자 정산 시스템", url: urlField.value});
+        await navigator.share({title: "국제교류 참가자 정산 시스템", url: urlField.value});
       } catch (error) {
         if (error.name !== "AbortError") showToast("링크 복사를 이용해 주세요.");
       }
